@@ -24,6 +24,9 @@ Set a contact email or URL in `MUSICBRAINZ_CONTACT` to enable automatic artist v
 
 ```sh
 apollo
+apollo --tour
+apollo --tour --refresh
+apollo --tour --json
 apollo list --refresh
 apollo list --json
 bin/apollo --config config.toml artists
@@ -39,6 +42,25 @@ bin/apollo --config config.toml send --dry-run
 - `artists --inventory` reads Ampache, existing lookups and manual overrides without making MusicBrainz requests. Use it with `--review` to inspect unresolved entries in the current inventory.
 - `scan` fetches the configured sources, reports errors per source, and stores matching upcoming concerts in SQLite for later delivery. It looks ahead 365 days by default.
 - `send --dry-run` prints the pending email preview and preserves its delivery state. Run `send` without `--dry-run` to deliver after 09:00 Madrid time.
+
+### Worldwide tour status
+
+`apollo --tour` (also `apollo tour`) lists followed artists with upcoming physical live dates **in any country**, including Spanish performers playing outside Bizkaia. It reads the current Ampache inventory and existing identity verification, then consults public Songkick artist calendars. When available, MusicBrainz's external links identify the correct Songkick profile; otherwise a unique exact name or verified alias is required. No new API credential is needed. Artist profile requests are spaced at least one second apart; the first lookup of a large library can take several minutes and reports progress to standard error.
+
+The output groups artists with dates and shows up to three published dates per artist, with city, country, venue, event links, and the full artist calendar. It reports **dates announced**, which can be well in the future; this is not proof of a named tour or continuous touring today. Counts describe the dates found in the public page, not a guaranteed complete itinerary. Dates keep the venue's published calendar day and festival date range. Cancelled, postponed, online-only, past, tribute, and unrelated artists' dates are excluded. A deceased-person flag from MusicBrainz also excludes the performer from live-tour results, even when a ticket calendar attributes future tribute dates to that profile. Ended groups are not automatically excluded, as they may reunite.
+
+Tour lookups have their own private SQLite cache, valid for 24 hours by default, and a separate execution lock. `apollo --tour --refresh` refreshes the calendars; `apollo --tour --json` exports the full report with all dates found and status for every checked artist. Failures retry after 15 minutes unless forced. The lookup window defaults to 730 days; adjust `cache_hours`, `lookahead_days`, and `request_interval_seconds` under `[tour]` if needed. Repeated Ampache records with the same verified identity appear once.
+
+An inaccessible calendar, missing profile, ambiguous identity, or unverified catalog entry is reported separately from a confirmed calendar with no dates. Old cached dates are retained when a refresh fails, but are marked stale and excluded from the confirmed-date group. No dates found does not establish that a performer is inactive. If Songkick returns HTTP 403/429, or three requests fail consecutively, further Songkick requests stop for that run. Unknown-country performers can be included when their identity is verified; genre buckets and explicit exclusions remain excluded.
+
+To select an artist profile explicitly, add the numeric Ampache ID and Songkick ID under `[tour.songkick_ids]`:
+
+```toml
+[tour.songkick_ids]
+"42" = 123456
+```
+
+Worldwide lookups do not queue international emails, change concert delivery state, or alter the 04:00 scan and 09:00 mail schedule. Regular concert alerts continue to use the Bizkaia/Spain rules.
 
 Keep exports in the ignored `private/` directory. The state database and local settings, including `.env`, are also ignored by Git.
 

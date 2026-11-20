@@ -14,6 +14,14 @@ state_path = "state/apollo.sqlite3"
 lookahead_days = 365
 heartbeat_days = 30
 
+[tour]
+cache_hours = 24
+lookahead_days = 730
+request_interval_seconds = 1
+# Pin a Songkick artist ID when an exact-name search is ambiguous.
+# [tour.songkick_ids]
+# "42" = 123456
+
 [sources]
 kulturklik = true
 local_agendas = true

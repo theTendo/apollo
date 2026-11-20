@@ -18,6 +18,7 @@ from .mail import prepare_notification, send_notification
 from .matching import TrackedArtist, match_events
 from .origin import Origin, OriginError, OriginResolver
 from .sources import SourceArtist, collect_sources
+from .tours import collect_tours, print_tours
 from .state import (
     StateBusy, get_origin, get_setting, mark_delivered, open_state, put_origin,
     run_lock, save_scan, upcoming_concerts
@@ -209,11 +210,17 @@ def list_concerts(db, today: date, *, as_json: bool = False):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="apollo", description="Track upcoming concerts for Ampache artists with Apollo.")
     parser.add_argument("--config", type=Path, default=Path("config.toml"), help="TOML configuration path")
+    parser.add_argument("--tour", action="store_true", help="Find followed artists with upcoming dates anywhere in the world")
+    parser.add_argument("--refresh", action="store_true", help="Refresh concert or worldwide tour results")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Print concert or worldwide tour results as JSON")
     commands = parser.add_subparsers(dest="command")
     parser.set_defaults(command="list", refresh=False, as_json=False)
     listing = commands.add_parser("list", help="List all upcoming matches, including emailed concerts (default)")
-    listing.add_argument("--refresh", action="store_true", help="Scan sources before listing concerts")
-    listing.add_argument("--json", dest="as_json", action="store_true", help="Print concerts as JSON")
+    listing.add_argument("--refresh", action="store_true", default=argparse.SUPPRESS, help="Scan sources before listing concerts")
+    listing.add_argument("--json", dest="as_json", action="store_true", default=argparse.SUPPRESS, help="Print concerts as JSON")
+    tour = commands.add_parser("tour", help="Find followed artists with upcoming live dates worldwide")
+    tour.add_argument("--refresh", action="store_true", default=argparse.SUPPRESS, help="Refresh all worldwide artist calendars")
+    tour.add_argument("--json", dest="as_json", action="store_true", default=argparse.SUPPRESS, help="Print worldwide tour results as JSON")
     artists = commands.add_parser("artists", help="Print the artist inventory as JSON")
     artists.add_argument("--review", action="store_true", help="Show performers awaiting verification")
     artists.add_argument("--inventory", action="store_true", help="Use existing metadata without MusicBrainz requests")
@@ -221,14 +228,30 @@ def main(argv: list[str] | None = None) -> int:
     send = commands.add_parser("send", help="Deliver a queued digest or quiet-period email")
     send.add_argument("--dry-run", action="store_true", help="Preview the next email without sending it")
     args = parser.parse_args(argv)
+    if args.tour:
+        if args.command != "list":
+            parser.error("Use --tour without another command, or use the tour subcommand.")
+        args.command = "tour"
+    if (args.refresh or args.as_json) and args.command not in {"list", "tour"}:
+        parser.error("--refresh and --json apply to concert listings or worldwide tour lookups.")
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
     try:
         config = load_config(args.config)
         path = args.config.resolve().parent / setting_text(config["apollo"], "state_path", "state/apollo.sqlite3")
-        operation = "send" if args.command == "send" else "scan"
+        operation = args.command if args.command in {"send", "tour"} else "scan"
         now = datetime.now(ZoneInfo("Europe/Madrid"))
         lock = nullcontext() if args.command == "list" and not args.refresh else run_lock(path, operation)
         with lock, open_state(path) as db:
+            if args.command == "tour":
+                rows, _, _ = refresh_artists(config, db, now.date(), inventory=True)
+                contact = environment(config["musicbrainz"], "contact_env", "MUSICBRAINZ_CONTACT", required=False)
+                report = collect_tours(rows, config["tour"], db, now, refresh=args.refresh, contact=contact)
+                if args.as_json:
+                    json.dump(report, sys.stdout, indent=2, ensure_ascii=False)
+                    print()
+                else:
+                    print_tours(report)
+                return int(any(row["status"] == "unavailable" for row in report["artists"]))
             if args.command == "list":
                 result = scan(config, db, now.date()) if args.refresh else 0
                 list_concerts(db, now.date(), as_json=args.as_json)
