@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f5f1e8">
+  <meta name="description" content="Upcoming concerts and worldwide tour dates for your Apollo library.">
+  <title>Apollo · Concerts</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icon-sheet" aria-hidden="true">
+    <symbol id="icon-apollo" viewBox="0 0 40 40">
+      <circle cx="20" cy="20" r="18.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M9 24.5h4l3-9 4.2 13 4.3-17 3 13h3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24">
+      <circle cx="10.75" cy="10.75" r="6.25"/><path d="m15.5 15.5 4 4"/>
+    </symbol>
+    <symbol id="icon-pin" viewBox="0 0 24 24">
+      <path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/>
+    </symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24">
+      <path d="m6 9 6 6 6-6"/>
+    </symbol>
+    <symbol id="icon-calendar" viewBox="0 0 24 24">
+      <rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 10h16"/>
+    </symbol>
+    <symbol id="icon-world" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c-2.2 2.2-3.3 4.9-3.3 8s1.1 5.8 3.3 8c2.2-2.2 3.3-4.9 3.3-8S14.2 6.2 12 4Z"/>
+    </symbol>
+    <symbol id="icon-layers" viewBox="0 0 24 24">
+      <path d="m12 4 8 4-8 4-8-4 8-4Zm-8 8 8 4 8-4M4 16l8 4 8-4"/>
+    </symbol>
+    <symbol id="icon-refresh" viewBox="0 0 24 24">
+      <path d="M19 9a7.5 7.5 0 1 0 .1 5.7M19 5v4h-4"/>
+    </symbol>
+  </svg>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="#upcoming" aria-label="Apollo upcoming concerts">
+        <svg class="brand-icon" aria-hidden="true"><use href="#icon-apollo"></use></svg>
+        <span>Apollo</span>
+      </a>
+      <nav class="nav" aria-label="Concert views">
+        <a href="#upcoming" data-view="upcoming" aria-current="page">Upcoming</a>
+        <a href="#tours" data-view="tours">Worldwide tours</a>
+      </nav>
+      <div class="masthead-status">
+        <span id="masthead-data">Loading calendar</span>
+        <button type="button" id="reload" class="icon-button" title="Reload calendar data" aria-label="Reload calendar data">
+          <svg class="icon" aria-hidden="true"><use href="#icon-refresh"></use></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="content" class="wrap main" tabindex="-1">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="hero-inner">
+        <div class="hero-label">
+          <svg class="icon" aria-hidden="true"><use id="hero-icon" href="#icon-calendar"></use></svg>
+          <span id="hero-label">Concert calendar</span>
+        </div>
+        <h1 id="page-title">On the calendar.</h1>
+        <p id="hero-description">Upcoming shows in Spain from the artists you follow on Ampache.</p>
+      </div>
+    </section>
+
+    <div class="dashboard">
+      <section class="listing" aria-labelledby="listing-title">
+        <div class="listing-heading">
+          <div class="listing-title">
+            <h2 id="listing-title">Upcoming concerts</h2>
+            <span class="count" id="total" hidden aria-hidden="true"></span>
+          </div>
+          <div class="filters" id="filters" hidden>
+            <label class="search">
+              <svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg>
+              <span id="search-label" class="sr-only">Find an artist, venue or city</span>
+              <input id="query" type="search" placeholder="Find artist, venue or city" aria-labelledby="search-label">
+            </label>
+            <label class="country-filter" id="country-filter" hidden>
+              <span class="sr-only">Filter by country</span>
+              <select id="country"><option value="">All countries</option></select>
+              <svg class="icon" aria-hidden="true"><use href="#icon-chevron"></use></svg>
+            </label>
+          </div>
+        </div>
+        <p class="sr-only" id="result-status" role="status"></p>
+        <div class="notice" id="notice" hidden></div>
+        <div id="results">
+          <div class="placeholder" role="status">Loading your concerts…</div>
+        </div>
+        <noscript><p class="notice">Enable JavaScript to browse your Apollo calendar.</p></noscript>
+      </section>
+      <aside class="insights" id="insights" aria-label="Calendar status"></aside>
+    </div>
+  </main>
+
+  <footer class="footer wrap">
+    <span class="footer-brand">Apollo</span>
+    <span>Concerts from your Ampache library</span>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,369 @@
+'use strict';
+
+const byId = (id) => document.getElementById(id);
+const views = {
+  upcoming: {
+    icon: 'calendar', label: 'Concert calendar', title: 'On the calendar.',
+    description: 'Upcoming shows in Spain from the artists you follow on Ampache.',
+    heading: 'Upcoming concerts', search: 'Find artist, venue or city',
+  },
+  tours: {
+    icon: 'world', label: 'Worldwide tours', title: 'Live dates, worldwide.',
+    description: 'See where your artists are playing next, wherever the tour takes them.',
+    heading: 'Artists with live dates', search: 'Find an artist',
+  },
+};
+const dateFormatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+const monthFormatter = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
+const updatedFormatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Madrid' });
+const countryNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames('en', { type: 'region' }) : null;
+const state = { view: 'upcoming', data: null, error: false, loading: true };
+
+function element(tag, className = '', content) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (content !== undefined) node.textContent = content;
+  return node;
+}
+
+function icon(name) {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  const use = document.createElementNS(namespace, 'use');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', `#icon-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+function externalLink(url, label, className = '') {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+  const link = element('a', className, label);
+  link.href = parsed.href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
+function day(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00Z`) : null;
+}
+
+function formatDate(value) {
+  const parsed = day(value);
+  return parsed && !Number.isNaN(+parsed) ? dateFormatter.format(parsed) : 'Date unavailable';
+}
+
+function dateRange(start, end) {
+  return end && end !== start ? `${formatDate(start)} – ${formatDate(end)}` : formatDate(start);
+}
+
+function dateBlock(value) {
+  const date = day(value);
+  const box = element('time', 'date-block');
+  if (!date || Number.isNaN(+date)) {
+    box.textContent = 'TBA';
+    return box;
+  }
+  box.dateTime = value;
+  box.setAttribute('aria-label', formatDate(value));
+  box.append(
+    element('span', 'date-month', monthFormatter.format(date)),
+    element('span', 'date-day', String(date.getUTCDate()).padStart(2, '0')),
+    element('span', 'date-year', date.getUTCFullYear()),
+  );
+  return box;
+}
+
+function countryName(value) {
+  if (!value) return '';
+  const text = value.trim();
+  if (text === 'UK') return 'United Kingdom';
+  if (/^[A-Z]{2}$/.test(text)) return countryNames?.of(text) || text;
+  return text;
+}
+
+function eventLocation(event) {
+  return [...new Set([event.venue, event.city, countryName(event.country)].filter(Boolean))].join(', ');
+}
+
+function normalized(text) {
+  return String(text ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+}
+
+function concertRow(concert) {
+  const row = element('li', 'concert');
+  const info = element('div', 'event-content');
+  const heading = element('h3', 'event-title', concert.artist || concert.title);
+  const place = element('p', 'event-place');
+  const cityVenue = [...new Set([concert.venue, concert.city].filter(Boolean))].join(', ');
+  place.append(icon('pin'), element('span', '', cityVenue || 'Venue to be announced'));
+  info.append(heading, place);
+  if (concert.ends_on && concert.ends_on !== concert.date) {
+    info.append(element('span', 'event-range', `Through ${formatDate(concert.ends_on)}`));
+  }
+  const links = element('div', 'event-links');
+  for (const [url, label] of Object.entries(concert.links ?? {})) {
+    const link = externalLink(url, label || 'Event details');
+    if (link) links.append(link);
+  }
+  row.append(dateBlock(concert.date), info, links);
+  return row;
+}
+
+function tourRow(artist) {
+  const item = element('li', 'tour-item');
+  const details = element('details');
+  const summary = element('summary');
+  const next = artist.dates[0];
+  const info = element('span', 'event-content');
+  const place = element('span', 'event-place');
+  place.append(icon('pin'), element('span', '', eventLocation(next) || 'Venue to be announced'));
+  info.append(element('span', 'event-title', artist.artist), place);
+  const count = element('span', 'expand');
+  const countLabel = `${artist.dates.length} ${artist.dates.length === 1 ? 'date' : 'dates'}`;
+  count.append(element('span', 'date-count', countLabel), icon('chevron'));
+  summary.append(dateBlock(next.date), info, count);
+  details.append(summary);
+  const dates = element('ul', 'tour-dates');
+  for (const event of artist.dates) {
+    const li = element('li', 'tour-date');
+    const time = element('time', '', dateRange(event.date, event.ends_on));
+    time.dateTime = event.date;
+    li.append(time, element('p', '', eventLocation(event) || 'Venue to be announced'));
+    const link = externalLink(event.url, 'Event details');
+    if (link) li.append(link);
+    dates.append(li);
+  }
+  details.append(dates);
+  const profile = externalLink(artist.profile_url, 'Full Songkick calendar', 'profile-link');
+  if (profile) details.append(profile);
+  item.append(details);
+  return item;
+}
+
+function metric(list, name, value) {
+  const group = element('div');
+  group.append(element('dt', '', name), element('dd', '', value));
+  list.append(group);
+}
+
+function insightTitle(symbol, title) {
+  const heading = element('div', 'insights-heading');
+  heading.append(icon(symbol), element('h2', '', title));
+  return heading;
+}
+
+function scanInsight(scan) {
+  const heading = insightTitle('layers', 'Source health');
+  if (!scan) return [heading, element('p', 'snapshot-description', 'Apollo has not recorded a concert scan yet.')];
+  const done = Number(scan.successful_sources) || 0;
+  const failed = Number(scan.failed_sources) || 0;
+  const parts = [heading, element('p', 'snapshot', `${done} / ${done + failed}`), element('p', 'snapshot-description', 'sources responded')];
+  const stats = element('dl', 'source-meta');
+  metric(stats, 'Last scan', formatDate(scan.day));
+  metric(stats, 'Unavailable sources', failed);
+  parts.push(stats);
+  if (Array.isArray(scan.sources) && scan.sources.length) {
+    const details = element('details', 'source-details');
+    const summary = element('summary', '', 'View source status');
+    summary.append(icon('chevron'));
+    const sources = element('ul', 'source-list');
+    for (const source of scan.sources) {
+      const item = element('li', source.error ? 'source-error' : '');
+      const status = source.error || `${source.listings ?? 0} listings`;
+      item.append(element('span', '', source.name), element('span', '', status));
+      sources.append(item);
+    }
+    details.append(summary, sources);
+    parts.push(details);
+  }
+  return parts;
+}
+
+function checkTime(value) {
+  const parsed = new Date(value);
+  return value && !Number.isNaN(+parsed) ? `${updatedFormatter.format(parsed)} (Madrid)` : 'Not yet checked';
+}
+
+function tourInsight(tours) {
+  const heading = insightTitle('world', 'Tour snapshot');
+  const stats = element('dl', 'source-meta');
+  metric(stats, 'Provider', 'Songkick');
+  metric(stats, 'Last checked', checkTime(tours.checked_at));
+  if (!tours.available) {
+    return [heading, element('p', 'snapshot-description', 'A tour lookup is needed to show international dates.'), stats];
+  }
+  const count = tours.artists.filter((artist) => artist.dates.length).length;
+  return [heading, element('p', 'snapshot', count), element('p', 'snapshot-description', count === 1 ? 'artist with dates' : 'artists with dates'), stats];
+}
+
+function showPlaceholder(title, description, retry = false) {
+  const box = element('div', 'placeholder');
+  box.append(element('h3', '', title));
+  if (description) box.append(element('p', '', description));
+  if (retry) {
+    const button = element('button', 'action', 'Try again');
+    button.type = 'button';
+    button.addEventListener('click', load);
+    box.append(button);
+  }
+  byId('results').replaceChildren(box);
+}
+
+function fillCountries(tours) {
+  const select = byId('country');
+  const value = select.value;
+  const countries = [...new Set(tours.artists.flatMap((artist) => artist.dates.map((date) => countryName(date.country))).filter(Boolean))];
+  select.replaceChildren(new Option('All countries', ''));
+  for (const country of countries.sort((a, b) => a.localeCompare(b))) select.add(new Option(country, country));
+  select.value = countries.includes(value) ? value : '';
+  byId('country-filter').hidden = state.view !== 'tours' || !countries.length;
+}
+
+function renderResults() {
+  const resultStatus = byId('result-status');
+  const total = byId('total');
+  const filters = byId('filters');
+  const toursView = state.view === 'tours';
+  if (!state.data) {
+    total.hidden = filters.hidden = true;
+    const subject = toursView ? 'tour dates' : 'concerts';
+    if (state.loading) {
+      byId('results').replaceChildren(element('div', 'placeholder', `Loading your ${subject}…`));
+      resultStatus.textContent = `Loading ${subject}`;
+    } else {
+      showPlaceholder('Calendar unavailable', 'Apollo could not load the calendar. Try reloading the data.', true);
+      resultStatus.textContent = 'Calendar unavailable';
+    }
+    return;
+  }
+  const { concerts, tours } = state.data;
+  const query = normalized(byId('query').value);
+  const country = toursView && byId('country').value;
+  const artistMatches = (artist) => normalized(artist.artist).includes(query);
+  let rows;
+  if (toursView) {
+    rows = tours.artists.filter(artistMatches).map((artist) => ({
+      ...artist,
+      dates: artist.dates.filter((date) => !country || countryName(date.country) === country),
+    })).filter((artist) => artist.dates.length).sort((a, b) => (
+      a.dates[0].date.localeCompare(b.dates[0].date) || a.artist.localeCompare(b.artist)
+    ));
+  } else {
+    rows = concerts.filter((concert) => normalized([concert.artist, concert.title, concert.city, concert.venue].join(' ')).includes(query));
+  }
+  const available = toursView ? tours.available : true;
+  const hasRows = toursView ? tours.artists.some((artist) => artist.dates.length) : concerts.length > 0;
+  total.hidden = !available;
+  total.textContent = rows.length;
+  filters.hidden = !available || !hasRows;
+  resultStatus.textContent = `${rows.length} ${toursView ? 'artists' : 'concerts'} shown`;
+  if (rows.length) {
+    const list = element('ul', 'event-list');
+    list.append(...rows.map(toursView ? tourRow : concertRow));
+    byId('results').replaceChildren(list);
+  } else if (query || country) {
+    showPlaceholder('Nothing matches', 'Try another search or clear your filters.');
+  } else if (toursView && !available) {
+    showPlaceholder('Tour dates are not ready yet');
+    const instructions = element('p');
+    instructions.append('Run ', element('code', '', 'apollo --tour'), ' on the server, then reload this page.');
+    byId('results').firstElementChild.append(instructions);
+  } else if (toursView) {
+    showPlaceholder('No upcoming tour dates', 'The latest Songkick snapshot has no upcoming dates for your artists.');
+  } else {
+    showPlaceholder('No upcoming concerts', 'Your matching concerts will appear here after Apollo finds dates in Spain.');
+  }
+}
+
+function render() {
+  const view = views[state.view];
+  byId('hero-label').textContent = view.label;
+  byId('hero-icon').setAttribute('href', `#icon-${view.icon}`);
+  byId('page-title').textContent = view.title;
+  byId('hero-description').textContent = view.description;
+  byId('listing-title').textContent = view.heading;
+  byId('search-label').textContent = view.search;
+  byId('query').placeholder = view.search;
+  document.title = state.view === 'tours' ? 'Apollo · Worldwide tours' : 'Apollo · Concerts';
+  for (const link of document.querySelectorAll('[data-view]')) {
+    if (link.dataset.view === state.view) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  const notice = byId('notice');
+  const status = byId('masthead-data');
+  let message = '';
+  byId('reload').disabled = state.loading;
+  if (state.data) {
+    const { tours, scan } = state.data;
+    fillCountries(tours);
+    if (state.view === 'tours') {
+      status.textContent = tours.checked_at ? `Checked ${checkTime(tours.checked_at)}` : 'No tour snapshot';
+      byId('insights').replaceChildren(...tourInsight(tours));
+      if (tours.available && tours.stale) {
+        notice.replaceChildren('This tour snapshot is out of date. Run ', element('code', '', 'apollo --tour'), ' on the server to refresh it.');
+        message = notice.textContent;
+      }
+    } else {
+      status.textContent = scan?.day ? `Scanned ${formatDate(scan.day)}` : 'No scan recorded';
+      byId('insights').replaceChildren(...scanInsight(scan));
+    }
+  } else {
+    status.textContent = state.loading ? 'Loading calendar' : 'Calendar unavailable';
+    byId('insights').replaceChildren();
+  }
+  if (state.error && state.data) {
+    message = 'Could not reload. Showing the last available data.';
+    notice.textContent = message;
+  }
+  notice.hidden = !message;
+  renderResults();
+}
+
+function readView() {
+  if (window.location.hash === '#content') return;
+  const next = locationHashView();
+  if (next !== state.view) {
+    state.view = next;
+    byId('query').value = '';
+    byId('country').value = '';
+    render();
+  }
+}
+
+function locationHashView() {
+  return window.location.hash === '#tours' ? 'tours' : 'upcoming';
+}
+
+async function load() {
+  state.loading = true;
+  state.error = false;
+  render();
+  try {
+    const response = await fetch('./api/dashboard', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (!response.ok) throw new Error('Calendar request failed');
+    const data = await response.json();
+    if (!Array.isArray(data.concerts) || !Array.isArray(data.tours?.artists)) throw new Error('Invalid calendar data');
+    state.data = data;
+  } catch {
+    state.error = true;
+  } finally {
+    state.loading = false;
+    render();
+  }
+}
+
+byId('query').addEventListener('input', renderResults);
+byId('country').addEventListener('change', renderResults);
+byId('reload').addEventListener('click', load);
+window.addEventListener('hashchange', readView);
+state.view = locationHashView();
+load();

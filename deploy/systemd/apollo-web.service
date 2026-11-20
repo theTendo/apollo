@@ -1,0 +1,14 @@
+[Unit]
+Description=Apollo private concert dashboard
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/apollo
+ExecStart=/usr/bin/python3 -m apollo web
+UMask=0077
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,211 @@
+"""Serve Apollo's private dashboard over a loopback connection."""
+
+import json
+import logging
+import os
+import re
+import sqlite3
+from contextlib import closing
+from datetime import date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+from .state import get_setting, upcoming_concerts
+
+_LOG = logging.getLogger("apollo")
+_ASSETS = Path(__file__).with_name("dashboard")
+_STATIC_ROUTES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/hero.webp": ("hero.webp", "image/webp"),
+}
+_LOCAL_HOST = re.compile(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", re.IGNORECASE)
+_CONCERT_FIELDS = ("artist", "title", "city", "venue", "date", "ends_on")
+_TOUR_FIELDS = ("date", "ends_on", "city", "country", "venue", "url")
+
+
+def _web_url(value: object) -> bool:
+    if not isinstance(value, str) or any(char.isspace() for char in value):
+        return False
+    try:
+        parts = urlsplit(value)
+        return parts.scheme in {"http", "https"} and bool(parts.hostname) and parts.username is None
+    except ValueError:
+        return False
+
+
+def _iso_date(value: object) -> date | None:
+    try:
+        return date.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _timestamp(value: object) -> datetime | None:
+    try:
+        stamp = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return stamp if stamp and stamp.tzinfo else None
+
+
+def write_tour_snapshot(path: Path, report: dict) -> None:
+    """Replace the private snapshot only after the full report has been written."""
+    fields = ("artist", "profile_url", "dates", "status", "stale", "checked_at")
+    snapshot = {
+        "cache_hours": report["cache_hours"],
+        "artists": [{field: row.get(field) for field in fields} for row in report["artists"]],
+    }
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    file = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temp_path = Path(file.name)
+    try:
+        with file:
+            json.dump(snapshot, file, ensure_ascii=False)
+        os.replace(temp_path, path)
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+def _read_tours(path: Path, today: date, now: datetime) -> dict:
+    empty = {"artists": [], "checked_at": None, "stale": False, "available": False}
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return empty
+    except (UnicodeError, ValueError):
+        _LOG.warning("The tour snapshot is unreadable. Run apollo --tour to rebuild it.")
+        return empty
+    if not isinstance(report, dict) or not isinstance(report.get("artists"), list):
+        return empty
+    hours = report.get("cache_hours")
+    ttl = timedelta(hours=hours if type(hours) is int and 1 <= hours <= 168 else 24)
+    stamps, artists = [], []
+    for row in report["artists"]:
+        if not isinstance(row, dict):
+            continue
+        if stamp := _timestamp(row.get("checked_at")):
+            stamps.append(stamp)
+        if row.get("status") != "dates" or row.get("stale") or not isinstance(row.get("artist"), str):
+            continue
+        events = row.get("dates")
+        if not isinstance(events, list):
+            continue
+        dates = []
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            starts = _iso_date(event.get("date"))
+            ends = _iso_date(event.get("ends_on")) or starts
+            if starts and ends >= today and _web_url(event.get("url")):
+                dates.append({key: event.get(key) for key in _TOUR_FIELDS})
+        if dates:
+            profile = row.get("profile_url")
+            artists.append({
+                "artist": row["artist"],
+                "profile_url": profile if _web_url(profile) else "",
+                "dates": sorted(dates, key=lambda event: event["date"]),
+            })
+    last_check = max(stamps, default=None)
+    return {
+        "artists": sorted(artists, key=lambda row: (row["dates"][0]["date"], row["artist"].casefold())),
+        "checked_at": last_check.isoformat() if last_check else None,
+        "stale": last_check is None or now - last_check >= ttl,
+        "available": True,
+    }
+
+
+def dashboard_data(db, today: date, tour_report_path: Path, now: datetime) -> dict:
+    concerts = []
+    scan = None
+    if db is not None:
+        for row in upcoming_concerts(db, today):
+            concerts.append({
+                **{name: row.get(name) for name in _CONCERT_FIELDS},
+                "links": {url: source for url, source in row["links"].items() if _web_url(url)},
+            })
+        record = get_setting(db, "latest_scan")
+        if record:
+            scan = {key: record.get(key) for key in ("day", "successful_sources", "failed_sources")}
+            scan["sources"] = [
+                {key: row.get(key) for key in ("name", "listings", "error")}
+                for row in record.get("sources", [])
+            ]
+    return {"today": today.isoformat(), "concerts": concerts, "scan": scan,
+            "tours": _read_tours(tour_report_path, today, now)}
+
+
+def read_dashboard(state_path: Path, tour_report_path: Path) -> dict:
+    now = datetime.now(ZoneInfo("Europe/Madrid"))
+    if not state_path.exists():
+        return dashboard_data(None, now.date(), tour_report_path, now)
+    with closing(sqlite3.connect(state_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        db.row_factory = sqlite3.Row
+        # An interrupted first scan may leave a database without the app schema.
+        schema = db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='concerts'").fetchone()
+        return dashboard_data(db if schema else None, now.date(), tour_report_path, now)
+
+
+def make_handler(state_path: Path, tour_report_path: Path):
+    class DashboardHandler(BaseHTTPRequestHandler):
+        server_version = "Apollo"
+        sys_version = ""
+        timeout = 5
+
+        def _respond(self, status: int, content_type: str, content: bytes):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(content)
+
+        def do_GET(self):
+            hosts = self.headers.get_all("Host", [])
+            if len(hosts) != 1 or not _LOCAL_HOST.fullmatch(hosts[0]):
+                self._respond(400, "text/plain; charset=utf-8", b"Use a localhost URL.")
+                return
+            route = self.path.partition("?")[0]
+            if route == "/api/dashboard":
+                try:
+                    payload = read_dashboard(state_path, tour_report_path)
+                except (OSError, sqlite3.Error, ValueError):
+                    _LOG.exception("Could not read dashboard data.")
+                    self._respond(503, "application/json", b'{"error":"Dashboard data is temporarily unavailable."}')
+                    return
+                self._respond(200, "application/json; charset=utf-8",
+                              json.dumps(payload, ensure_ascii=False).encode())
+                return
+            if route in _STATIC_ROUTES:
+                filename, content_type = _STATIC_ROUTES[route]
+                try:
+                    content = (_ASSETS / filename).read_bytes()
+                except OSError:
+                    self._respond(404, "text/plain; charset=utf-8", b"Asset not found.")
+                    return
+                self._respond(200, content_type, content)
+                return
+            self._respond(404, "text/plain; charset=utf-8", b"Not found.")
+
+        do_HEAD = do_GET
+
+    return DashboardHandler
+
+
+def serve(state_path: Path, tour_report_path: Path, port: int) -> None:
+    with ThreadingHTTPServer(("127.0.0.1", port), make_handler(state_path, tour_report_path)) as server:
+        _LOG.info("Apollo dashboard listening on http://127.0.0.1:%d", server.server_port)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

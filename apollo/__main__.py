@@ -23,6 +23,7 @@ from .state import (
     StateBusy, get_origin, get_setting, mark_delivered, open_state, put_origin,
     run_lock, save_scan, upcoming_concerts
 )
+from .web import serve, write_tour_snapshot
 
 _LOG = logging.getLogger("apollo")
 _SEND_AT = time(9)
@@ -225,6 +226,8 @@ def main(argv: list[str] | None = None) -> int:
     artists.add_argument("--review", action="store_true", help="Show performers awaiting verification")
     artists.add_argument("--inventory", action="store_true", help="Use existing metadata without MusicBrainz requests")
     commands.add_parser("scan", help="Scan concert sources and queue new matches")
+    web = commands.add_parser("web", help="Serve the private web dashboard on localhost")
+    web.add_argument("--port", type=int, default=8787, help="Listening port (default: 8787)")
     send = commands.add_parser("send", help="Deliver a queued digest or quiet-period email")
     send.add_argument("--dry-run", action="store_true", help="Preview the next email without sending it")
     args = parser.parse_args(argv)
@@ -238,6 +241,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = load_config(args.config)
         path = args.config.resolve().parent / setting_text(config["apollo"], "state_path", "state/apollo.sqlite3")
+        tour_snapshot = path.with_suffix(".tour.json")
+        if args.command == "web":
+            if not 1 <= args.port <= 65535:
+                parser.error("--port must be between 1 and 65535.")
+            serve(path, tour_snapshot, args.port)
+            return 0
         operation = args.command if args.command in {"send", "tour"} else "scan"
         now = datetime.now(ZoneInfo("Europe/Madrid"))
         lock = nullcontext() if args.command == "list" and not args.refresh else run_lock(path, operation)
@@ -246,6 +255,7 @@ def main(argv: list[str] | None = None) -> int:
                 rows, _, _ = refresh_artists(config, db, now.date(), inventory=True)
                 contact = environment(config["musicbrainz"], "contact_env", "MUSICBRAINZ_CONTACT", required=False)
                 report = collect_tours(rows, config["tour"], db, now, refresh=args.refresh, contact=contact)
+                write_tour_snapshot(tour_snapshot, report)
                 if args.as_json:
                     json.dump(report, sys.stdout, indent=2, ensure_ascii=False)
                     print()

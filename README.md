@@ -43,6 +43,18 @@ bin/apollo --config config.toml send --dry-run
 - `scan` fetches the configured sources, reports errors per source, and stores matching upcoming concerts in SQLite for later delivery. It looks ahead 365 days by default.
 - `send --dry-run` prints the pending email preview and preserves its delivery state. Run `send` without `--dry-run` to deliver after 09:00 Madrid time.
 
+### Web dashboard
+
+Run `apollo web` and open [the dashboard](http://127.0.0.1:8787) in a browser on the same machine. Use `apollo web --port 8790` if 8787 is already in use. The dashboard reads the saved concert list and shows which concert sources responded to the last scan. The Tours tab displays upcoming dates by artist from the latest `apollo --tour` report. Use `apollo --tour` to create the first snapshot or `apollo --tour --refresh` to update it on demand, then reload the dashboard.
+
+On the server, install the bundled user unit with `install -m 644 deploy/systemd/apollo-web.service ~/.config/systemd/user/`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now apollo-web.service`. The dashboard listens on loopback. From another device, open a tunnel using the same SSH destination you use to administer the server:
+
+```sh
+ssh -N -L 8787:127.0.0.1:8787 tendo@urtzi.es
+```
+
+Keep that session open and visit [the dashboard](http://127.0.0.1:8787) on your device. The web process only reads the SQLite database and the private tour snapshot next to it. These files stay in the existing state directory.
+
 ### Worldwide tour status
 
 `apollo --tour` (also `apollo tour`) lists followed artists with upcoming physical live dates **in any country**, including Spanish performers playing outside Bizkaia. It reads the current Ampache inventory and existing identity verification, then consults public Songkick artist calendars. When available, MusicBrainz's external links identify the correct Songkick profile; otherwise a unique exact name or verified alias is required. No new API credential is needed. Artist profile requests are spaced at least one second apart; the first lookup of a large library can take several minutes and reports progress to standard error.

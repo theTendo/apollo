@@ -1,0 +1,153 @@
+"""Apollo dashboard data and HTTP boundaries, without a live server."""
+
+import io
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+
+from apollo.matching import TrackedArtist
+from apollo.sources import Event, SourceArtist
+from apollo.state import mark_delivered, open_state, pending_concerts, save_scan, set_setting, upcoming_concerts
+from apollo.web import dashboard_data, make_handler, read_dashboard, write_tour_snapshot
+
+
+class MemorySocket:
+    """Run one standard-library HTTP request without opening a socket."""
+
+    def __init__(self, request):
+        self.request = io.BytesIO(request.encode("ascii"))
+        self.response = bytearray()
+
+    def makefile(self, mode, *args):
+        if mode == "rb":
+            return self.request
+        raise AssertionError(f"Unexpected socket mode {mode}")
+
+    def sendall(self, data):
+        self.response.extend(data)
+
+    def settimeout(self, timeout):
+        pass
+
+
+class DashboardTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.state = self.root / "apollo.sqlite3"
+        self.tour_report = self.root / "tour-report.json"
+        self.now = datetime(2027, 2, 1, 12, tzinfo=ZoneInfo("Europe/Madrid"))
+        self.today = self.now.date()
+
+    def test_reads_delivered_and_pending_concerts_without_consuming_notification(self):
+        artist = TrackedArtist(SourceArtist("9001", "Example Artist", (), None), "ES")
+
+        def event(key, offset, ends_on=None):
+            return Event(
+                "Example listings", key, self.today + timedelta(days=offset), "Example Concert", (),
+                "Example Venue", "Bilbao", "ES", "Bizkaia", f"https://example.org/{key}", ends_on=ends_on,
+            )
+
+        stats = {
+            "successful_sources": 1, "failed_sources": 1, "tracked_artists": 7, "origin_errors": 0,
+            "sources": [{"name": "Example listings", "listings": 3, "error": None}],
+        }
+        with open_state(self.state) as db:
+            save_scan(db, self.today, [
+                (artist, event("past", -2)),
+                (artist, event("ongoing", -1, ends_on=self.today)),
+                (artist, event("upcoming", 1)),
+            ], stats)
+            mark_delivered(db, (upcoming_concerts(db, self.today)[0]["id"],), self.today)
+            with db:
+                set_setting(db, "internal_note", "dashboard-private-test-sentinel")
+            data = dashboard_data(db, self.today, self.tour_report, self.now)
+
+            self.assertEqual([row["date"] for row in data["concerts"]], ["2027-01-31", "2027-02-02"])
+            self.assertEqual(data["concerts"][0]["links"], {"https://example.org/ongoing": "Example listings"})
+            self.assertEqual(data["scan"]["successful_sources"], 1)
+            self.assertFalse(data["tours"]["available"])
+            self.assertNotIn("dashboard-private-test-sentinel", json.dumps(data))
+            self.assertNotIn("artist_id", data["concerts"][0])
+            self.assertEqual([row["date"] for row in pending_concerts(db, self.today)], ["2027-02-02"])
+
+    def test_snapshot_only_exposes_confirmed_current_or_future_dates(self):
+        def event(day, end=None):
+            return {"date": day, "ends_on": end, "city": "Porto", "country": "Portugal",
+                    "venue": "Example Venue", "url": "https://example.org/show"}
+
+        last_check = (self.now - timedelta(hours=25)).isoformat()
+        self.tour_report.write_text(json.dumps({
+            "cache_hours": 24,
+            "artists": [
+                {"artist": "Example Artist", "status": "dates", "checked_at": last_check,
+                 "profile_url": "https://example.org/artist", "ampache_ids": ["9001"], "dates": [
+                     event("2027-01-29"), event("2027-01-31", "2027-02-01"), event("2027-03-01"),
+                 ]},
+                {"artist": "Past Artist", "status": "dates", "checked_at": last_check,
+                 "dates": [event("2027-01-02")]},
+                {"artist": "Unverified Artist", "status": "unavailable", "checked_at": last_check,
+                 "dates": [event("2027-03-01")]},
+            ],
+        }))
+        with open_state(self.state) as db:
+            tours = dashboard_data(db, self.today, self.tour_report, self.now)["tours"]
+
+        self.assertTrue(tours["available"])
+        self.assertTrue(tours["stale"])
+        self.assertEqual(datetime.fromisoformat(tours["checked_at"]), datetime.fromisoformat(last_check))
+        self.assertEqual([row["artist"] for row in tours["artists"]], ["Example Artist"])
+        self.assertNotIn("ampache_ids", tours["artists"][0])
+        self.assertEqual([row["date"] for row in tours["artists"][0]["dates"]], ["2027-01-31", "2027-03-01"])
+
+    def test_fresh_view_neither_creates_the_database_nor_requires_a_tour_snapshot(self):
+        data = read_dashboard(self.state, self.tour_report)
+        self.assertEqual(data["concerts"], [])
+        self.assertIsNone(data["scan"])
+        self.assertFalse(data["tours"]["available"])
+        self.assertFalse(self.state.exists())
+
+    def test_written_snapshot_keeps_display_fields_and_is_private(self):
+        event = {"date": "2027-02-20", "ends_on": None, "city": "Porto", "country": "Portugal",
+                 "venue": "Example Venue", "url": "https://example.org/show"}
+        self.tour_report.write_text("old snapshot")
+        self.tour_report.chmod(0o644)
+        write_tour_snapshot(self.tour_report, {"cache_hours": 24, "artists": [{
+            "artist": "Example Artist", "status": "dates", "checked_at": self.now.isoformat(),
+            "profile_url": "https://example.org/artist", "dates": [event], "ampache_ids": ["9001"],
+        }]})
+
+        self.assertEqual(self.tour_report.stat().st_mode & 0o777, 0o600)
+        snapshot = json.loads(self.tour_report.read_text())
+        self.assertNotIn("ampache_ids", snapshot["artists"][0])
+        tours = dashboard_data(None, self.today, self.tour_report, self.now)["tours"]
+        self.assertTrue(tours["available"])
+        self.assertFalse(tours["stale"])
+        self.assertEqual(tours["artists"], [{"artist": "Example Artist", "profile_url": "https://example.org/artist",
+                                            "dates": [event]}])
+
+    def request(self, path, host="localhost:8765", method="GET"):
+        socket = MemorySocket(f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+        handler = make_handler(self.state, self.tour_report)
+        server = SimpleNamespace(server_address=("127.0.0.1", 8765), server_port=8765)
+        handler(socket, ("127.0.0.1", 58000), server)
+        headers, _, body = bytes(socket.response).partition(b"\r\n\r\n")
+        return int(headers.splitlines()[0].split()[1]), headers.lower(), body
+
+    def test_http_exposes_a_projected_noncacheable_json_response(self):
+        status, headers, body = self.request("/api/dashboard")
+        self.assertEqual(status, 200)
+        self.assertIn(b"content-type: application/json", headers)
+        self.assertIn(b"cache-control: no-store", headers)
+        self.assertEqual(json.loads(body)["concerts"], [])
+
+    def test_http_does_not_serve_private_paths_or_unexpected_hosts(self):
+        self.assertEqual(self.request("/private/tour-report.json")[0], 404)
+        self.assertEqual(self.request("/state/apollo.sqlite3")[0], 404)
+        self.assertGreaterEqual(self.request("/api/dashboard", host="example.org:8765")[0], 400)
+        self.assertGreaterEqual(self.request("/api/dashboard", method="POST")[0], 400)
