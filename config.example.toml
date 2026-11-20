@@ -1,0 +1,52 @@
+[ampache]
+mode = "api"
+# For Docker mode, change mode to "docker" and set the container name.
+container = "ampache"
+# ssh_target = "music-host"
+# exclude_name_prefixes = ["#"]
+
+[musicbrainz]
+contact_env = "MUSICBRAINZ_CONTACT"
+cache_days = 90
+
+[radar]
+state_path = "state/radar.sqlite3"
+lookahead_days = 365
+heartbeat_days = 30
+
+[sources]
+kulturklik = true
+local_agendas = true
+national_agendas = true
+# ticketmaster_api_key_env = "TICKETMASTER_API_KEY"
+
+# [[sources.bandsintown]]
+# artist_id = "42"
+# artist = "Example Artist"
+# app_id_env = "BANDSINTOWN_EXAMPLE_ARTIST_APP_ID"
+
+# [[sources.jsonld]]
+# name = "Example Venue"
+# url = "https://venue.example.org/events"
+# listing = true
+# venue = "Example Venue"
+# city = "Bilbao"
+# province = "Bizkaia"
+# country = "ES"
+
+[smtp]
+host = "smtp.example.org"
+port = 587
+security = "starttls"
+username_env = "SMTP_USERNAME"
+password_env = "SMTP_PASSWORD"
+from_env = "SMTP_FROM"
+to_env = "SMTP_TO"
+
+# [artists."42"]
+# country = "ES"
+# mbid = "549d2be3-5fc4-433c-848e-804d4fb2e49b"
+# aliases = ["Example Artist"]
+
+# [artists."105"]
+# exclude = true

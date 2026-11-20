@@ -1,0 +1,104 @@
+# Concert Radar
+
+Concert Radar reads the artist catalog from Ampache and checks upcoming concerts in Spain. It tracks dates in **Bizkaia** for artists from Spain and dates **anywhere in Spain** for artists from elsewhere. It queues qualifying announcements for a 09:00 email in `Europe/Madrid` and sends a short status email after more than 30 days without a new match.
+
+## Setup
+
+Use Python 3.11 or newer on Linux, with system time zone data (`tzdata`). The Python standard library provides everything the script needs. Docker mode also requires Docker access, or SSH access to the machine running Docker.
+
+```sh
+test -f config.toml || cp config.example.toml config.toml
+test -f .env || cp .env.example .env
+chmod 600 .env
+```
+
+Set a contact email or URL in `MUSICBRAINZ_CONTACT` to enable automatic artist verification. MusicBrainz receives this value in the request's User-Agent. Set your SMTP host in `config.toml` and a single sender and recipient in `.env`. Use port 587 with `security = "starttls"` or port 465 with `security = "ssl"`, according to your provider. For SMTP authentication, set both `SMTP_USERNAME` and `SMTP_PASSWORD`. Leave both empty for an unauthenticated relay that supports TLS. The launcher loads `.env` as a shell file, so use shell quoting for values.
+
+### Read the Ampache catalog
+
+**API mode** uses the existing Ampache installation URL and is the default. Set `AMPACHE_URL` to its final HTTP(S) installation URL. In Ampache, ask an administrator to manage the user API key under Admin → Browse Users, then set `AMPACHE_API_KEY` to that key. Grant the user access to the intended catalogs and allow the script host in Ampache's API/RPC access control. This mode uses JSON API requests over POST, supported from Ampache 7.7.1. See the [Ampache API guide](https://ampache.org/api/) and [access control documentation](https://ampache.org/docs/configuration/acl/).
+
+**Docker mode** reads the artist and genre tables through a read-only transaction inside an Ampache container. Set `mode = "docker"` and `container` to the running container name under `[ampache]`. The bundled reader uses the official image's Ampache configuration and PHP MySQL support. Set `AMPACHE_URL` to build artist-page links. If Docker lives on another machine, also set `ssh_target` to an existing SSH alias or `user@host` whose account can run Docker. SSH uses a known host and noninteractive authentication. Ampache database credentials are read inside the container.
+
+## Run and inspect
+
+```sh
+bin/concert-radar --config config.toml artists
+bin/concert-radar --config config.toml artists --review
+bin/concert-radar --config config.toml artists --inventory
+bin/concert-radar --config config.toml scan
+bin/concert-radar --config config.toml send --dry-run
+```
+
+- `artists` writes the imported catalog as JSON to standard output. Each record includes the Ampache artist ID and page, resolution status, country code, and `is_spanish` flag. The `origin_source` field distinguishes MusicBrainz results from manual overrides.
+- `artists --review` writes entries needing review, such as ambiguous identities and performers whose country is unknown. Explicit exclusions are omitted.
+- `artists --inventory` reads Ampache, existing lookups and manual overrides without making MusicBrainz requests. Use it with `--review` to inspect unresolved entries in the current inventory.
+- `scan` fetches the configured sources, reports errors per source, and stores matching upcoming concerts in SQLite for later delivery. It looks ahead 365 days by default.
+- `send --dry-run` prints the pending email preview and preserves its delivery state. Run `send` without `--dry-run` to deliver after 09:00 Madrid time.
+
+Keep exports in the ignored `private/` directory. The state database and local settings, including `.env`, are also ignored by Git.
+
+```sh
+mkdir -p -m 700 private
+(umask 077; bin/concert-radar --config config.toml artists > private/artists.json)
+(umask 077; bin/concert-radar --config config.toml artists --review > private/artists-review.json)
+```
+
+### Review artist identities
+
+Ampache can produce artist pages for genre names that were stored in artist tags. Concert Radar flags name-only entries that collide with Ampache genres and holds ambiguous or unverified entries for review. Identification by name requires an exact normalized artist name or performer alias and a single MusicBrainz identity. When the library provides a MusicBrainz artist ID, the script uses that ID directly. Only verified performers with a known country are eligible for alerts.
+
+The `country` field uses ISO 3166-1 alpha-2 codes. MusicBrainz's associated country usually reflects an artist's origin and can reflect their main country of activity. The script queries MusicBrainz at most once per second. It caches verified lookups for 90 days by default and refreshes unresolved lookups after at most seven days. The first catalog run can take several minutes. An unresolved country leaves `is_spanish` unknown and prevents automated alerts until the entry is resolved. See [MusicBrainz artist guidelines](https://musicbrainz.org/doc/Style/Artist) and [API rate limits](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting).
+
+Add overrides by numeric Ampache artist ID in `config.toml`. A `country` override confirms that the entry represents a performer and sets that performer's origin directly. A MusicBrainz `mbid` selects a specific profile. Add `aliases` for alternate spellings used on concert listings, or use `exclude = true` to leave a catalog entry out of alerting.
+
+```toml
+[artists."42"]
+country = "ES"
+aliases = ["Example Artist", "Example Artist & Friends"]
+
+[artists."105"]
+exclude = true
+```
+
+If your library uses a distinctive prefix for genre or collection labels, add it to `exclude_name_prefixes` under `[ampache]`. Explicit artist overrides take priority over this filter.
+
+## Concert sources
+
+The example configuration enables these public listings. Coverage combines local Euskadi and Bizkaia venues with dates across Spain from Last Tour.
+
+| Source | Coverage |
+| --- | --- |
+| [Kulturklik](https://opendata.euskadi.eus/catalogo/-/kulturklik-agenda-cultural/) | Open cultural calendar with concerts and festivals |
+| [Kultura Live](https://kulturalive.com/es/salas/santana-27-fever) | Santana 27 / Fever, Bilbao |
+| [Euskal Herriko Teknoa](https://www.euskalherrikoteknoa.eu/recintos/sala-sonora/) | Sala Sonora, Erandio |
+| [Futura Tickets](https://app.futuratickets.com/es/agenda/recinto/sala-mytho-bilbao-bilbao) | Sala Mytho, Bilbao |
+| [Crystal](https://elcrystalbilbao.com/) | Crystal, Bilbao |
+| [Bilbao BBK Live](https://bilbaobbklive.com/en/lineup/) | Festival lineup and the published festival date range |
+| [Last Tour](https://lasttour.org/es/agenda/) | Promoter concert and festival dates across Spain |
+
+To add Ticketmaster's Spain catalog, set a Discovery API key in `TICKETMASTER_API_KEY` and uncomment `ticketmaster_api_key_env` under `[sources]`. The source uses named event performers for matching. [Ticketmaster Discovery API](https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2/)
+
+For Bandsintown, add one `[[sources.bandsintown]]` table per confirmed Ampache artist ID with an authorized Bandsintown artist name or ID. Put the corresponding key in the environment variable specified by `app_id_env`. Access depends on an artist-authorized key or a Bandsintown agreement. [Bandsintown API access](https://help.artists.bandsintown.com/en/articles/7053475-what-is-the-bandsintown-api)
+
+Add more venue, festival, or publisher pages with `[[sources.jsonld]]`. Use a page that publishes schema.org event metadata, or set `listing = true` for a schema.org `ItemList` whose entries link to event pages on the same host. The script follows up to 25 detail links from each listing page. Use the optional location fields when the calendar serves a known venue and its event metadata omits the location.
+
+Coverage depends on the calendars a promoter uses and when they publish confirmed dates. If a festival lists its performers without daily set times, the alert can show the festival's announced date range. Ambiguous names and events without enough location information may require manual review or go unmatched.
+
+## Schedule daily checks
+
+Run `scan` at 04:00 and `send` at 09:00, both in `Europe/Madrid`. These are example crontab entries. Replace the project path with your local checkout path. Set the scheduler to `Europe/Madrid`. Cron implementations that support `CRON_TZ` can use the directive shown here.
+
+```cron
+CRON_TZ=Europe/Madrid
+0 4 * * * /absolute/path/to/concert-radar/bin/concert-radar --config config.toml scan
+0 9 * * * /absolute/path/to/concert-radar/bin/concert-radar --config config.toml send
+```
+
+Cron jobs use the same state database as manual runs and the launcher's `.env`. If your cron daemon sends mail for command output, route that output to a local log or set `MAILTO=""` for these jobs. Keep the state database between runs so the script remembers which concerts it has already sent. An empty digest becomes a heartbeat only after more than `heartbeat_days` without a new matching concert or a recent heartbeat, and only when that day's scan reached a concert source successfully. A heartbeat identifies any partial source or artist lookup failures.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests -v
+```

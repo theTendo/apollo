@@ -1,0 +1,6 @@
+.env
+config.toml
+state/
+private/
+__pycache__/
+*.py[cod]

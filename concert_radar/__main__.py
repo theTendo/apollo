@@ -1,0 +1,211 @@
+"""Command-line orchestration for Concert Radar."""
+
+import argparse
+import json
+import logging
+import smtplib
+import sqlite3
+import sys
+import tomllib
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from .ampache import AmpacheClient, AmpacheError, DockerAmpacheClient
+from .config import ConfigError, environment, load_config, setting_int, setting_text
+from .mail import prepare_notification, send_notification
+from .matching import TrackedArtist, match_events
+from .origin import Origin, OriginError, OriginResolver
+from .sources import SourceArtist, collect_sources
+from .state import (
+    StateBusy, get_origin, mark_delivered, open_state, put_origin, run_lock, save_scan
+)
+
+_LOG = logging.getLogger("concert-radar")
+_SEND_AT = time(9)
+
+
+def ampache_client(settings: dict):
+    url = environment(settings, "url_env", "AMPACHE_URL")
+    mode = setting_text(settings, "mode", "api")
+    if mode == "api":
+        return AmpacheClient(url, environment(settings, "api_key_env", "AMPACHE_API_KEY"))
+    if mode != "docker":
+        raise ConfigError("ampache.mode must be api or docker.")
+    target = setting_text(settings, "ssh_target") if "ssh_target" in settings else None
+    return DockerAmpacheClient(
+        url, container=setting_text(settings, "container", "ampache"), ssh_target=target
+    )
+
+
+def refresh_artists(config: dict, db, today: date, *, inventory: bool = False):
+    musicbrainz = config["musicbrainz"]
+    cache_days = setting_int(musicbrainz, "cache_days", 90, 1, 3650)
+    contact = "" if inventory else environment(
+        musicbrainz, "contact_env", "MUSICBRAINZ_CONTACT", required=False
+    )
+    if contact and (not contact.strip().isascii() or "\n" in contact or "\r" in contact):
+        raise ConfigError("The MusicBrainz contact must be an ASCII email address or URL.")
+    agent = f"ConcertRadar/1.0 ({contact.strip()})" if contact.strip() else "ConcertRadar/1.0"
+    resolver = OriginResolver(agent)
+    prefixes = config["ampache"].get("exclude_name_prefixes", [])
+    if not isinstance(prefixes, list) or any(
+        not isinstance(prefix, str) or not prefix.strip() for prefix in prefixes
+    ):
+        raise ConfigError("ampache.exclude_name_prefixes must be a list of nonempty strings.")
+    rows = []
+    tracked = []
+    errors = 0
+    missing_contact = False
+    for artist in ampache_client(config["ampache"]).artists():
+        override = config["artists"].get(artist.id, {})
+        if prefixes and artist.name.startswith(tuple(prefixes)) and not override:
+            override = {"exclude": True}
+        signature = json.dumps(
+            ["v1", artist.name, artist.mbid, artist.matches_genre, override], sort_keys=True
+        )
+        cached = get_origin(db, artist.id, signature)
+        cache_age = min(7, cache_days)
+        if cached and cached[0].status == "verified":
+            cache_age = cache_days
+        elif cached and cached[0].status == "lookup_error":
+            cache_age = 0
+        if cached and (inventory or (today - cached[1]).days < cache_age):
+            origin = cached[0]
+        elif (inventory or not contact.strip()) and not (
+            "country" in override or override.get("exclude") is True
+        ):
+            origin = cached[0] if cached else Origin(None, artist.mbid, "pending_lookup")
+            if not inventory:
+                errors += 1
+                missing_contact = True
+        else:
+            try:
+                origin = resolver.resolve(artist, override)
+            except OriginError as exc:
+                _LOG.warning("Origin lookup for Ampache artist %s failed. %s", artist.id, exc)
+                origin = cached[0] if cached else Origin(None, artist.mbid, "lookup_error")
+                if not cached:
+                    put_origin(db, artist.id, signature, today, origin)
+                errors += 1
+            except ValueError as exc:
+                raise ConfigError(f"Ampache artist {artist.id}: {exc}") from None
+            else:
+                put_origin(db, artist.id, signature, today, origin)
+
+        rows.append({
+            "ampache_id": artist.id,
+            "name": artist.name,
+            "ampache_page": artist.page_url,
+            "country": origin.country,
+            "is_spanish": origin.is_spanish,
+            "musicbrainz_id": origin.mbid,
+            "origin_source": ("manual" if "country" in override else "MusicBrainz") if origin.country else None,
+            "status": origin.status,
+            "matches_genre": artist.matches_genre,
+            "aliases": origin.aliases,
+        })
+        if origin.country and origin.status == "verified":
+            tracked.append(TrackedArtist(
+                SourceArtist(artist.id, artist.name, origin.aliases, origin.mbid), origin.country
+            ))
+    if missing_contact:
+        _LOG.warning(
+            "Set %s to look up artist identities and countries on MusicBrainz.",
+            musicbrainz.get("contact_env", "MUSICBRAINZ_CONTACT"),
+        )
+    return rows, tracked, errors
+
+
+def scan(config: dict, db, today: date) -> int:
+    rows, artists, origin_errors = refresh_artists(config, db, today)
+    _LOG.info("Ampache returned %d artist pages. Verified performers with known origin: %d.",
+              len(rows), len(artists))
+    horizon = setting_int(config["radar"], "lookahead_days", 365, 1, 730)
+    until = today + timedelta(days=horizon)
+    sources = collect_sources(config["sources"], [artist.source_artist for artist in artists], today, until)
+    if not sources:
+        _LOG.error("Enable at least one concert source in [sources].")
+        return 1
+    failed = 0
+    events = []
+    for source in sources:
+        events.extend(source.events)
+        if source.error:
+            failed += 1
+            _LOG.warning("%s returned %d listings. %s", source.name, len(source.events), source.error)
+        else:
+            _LOG.info("%s returned %d listings.", source.name, len(source.events))
+    matches = match_events(artists, events, today, until)
+    stats = {
+        "successful_sources": len(sources) - failed,
+        "failed_sources": failed,
+        "tracked_artists": len(artists),
+        "origin_errors": origin_errors,
+    }
+    added = save_scan(db, today, matches, stats)
+    _LOG.info("%d new matching concerts queued.", added)
+    return int(bool(failed or origin_errors))
+
+
+def deliver(config: dict, db, now: datetime, *, dry_run: bool) -> int:
+    if now.time() < _SEND_AT and not dry_run:
+        _LOG.info("Delivery opens at 09:00 Europe/Madrid.")
+        return 0
+    today = now.date()
+    heartbeat_days = setting_int(config["radar"], "heartbeat_days", 30, 1, 365)
+    notification = prepare_notification(db, today, heartbeat_days)
+    if notification is None:
+        _LOG.info("No email is due.")
+        return 0
+    if dry_run:
+        print(f"Subject: {notification.subject}\n\n{notification.body}", end="")
+        return 0
+    try:
+        send_notification(notification, config["smtp"], today)
+    except (OSError, smtplib.SMTPException) as exc:
+        code = f" (SMTP {exc.smtp_code})" if isinstance(exc, smtplib.SMTPResponseException) else ""
+        _LOG.error("Email delivery failed: %s%s. The notification is still pending.",
+                   type(exc).__name__, code)
+        return 1
+    mark_delivered(db, notification.ids, today)
+    _LOG.info("Email delivered. %d concerts recorded.", len(notification.ids))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Track matching concerts for Ampache artists.")
+    parser.add_argument("--config", type=Path, default=Path("config.toml"), help="TOML configuration path")
+    commands = parser.add_subparsers(dest="command", required=True)
+    artists = commands.add_parser("artists", help="Print the artist inventory as JSON")
+    artists.add_argument("--review", action="store_true", help="Show performers awaiting verification")
+    artists.add_argument("--inventory", action="store_true", help="Use existing metadata without MusicBrainz requests")
+    commands.add_parser("scan", help="Scan concert sources and queue new matches")
+    send = commands.add_parser("send", help="Deliver a queued digest or quiet-period email")
+    send.add_argument("--dry-run", action="store_true", help="Preview the next email without sending it")
+    args = parser.parse_args(argv)
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
+    try:
+        config = load_config(args.config)
+        path = args.config.resolve().parent / setting_text(config["radar"], "state_path", "state/radar.sqlite3")
+        operation = "send" if args.command == "send" else "scan"
+        now = datetime.now(ZoneInfo("Europe/Madrid"))
+        with run_lock(path, operation), open_state(path) as db:
+            if args.command == "scan":
+                return scan(config, db, now.date())
+            if args.command == "send":
+                return deliver(config, db, now, dry_run=args.dry_run)
+            rows, _, errors = refresh_artists(config, db, now.date(), inventory=args.inventory)
+            if args.review:
+                rows = [row for row in rows if row["status"] not in {"verified", "excluded"}]
+            json.dump(rows, sys.stdout, indent=2, ensure_ascii=False)
+            print()
+            return int(bool(errors))
+    except (ConfigError, AmpacheError, StateBusy, OSError, sqlite3.Error,
+            tomllib.TOMLDecodeError, ZoneInfoNotFoundError) as exc:
+        _LOG.error("%s", exc)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$project_dir"
+if [ -f .env ]; then
+    set -a
+    . ./.env
+    set +a
+fi
+exec python3 -m concert_radar "$@"
