@@ -87,7 +87,9 @@ class ListingTests(unittest.TestCase):
         def partial_scan(config, db, today):
             save_scan(db, today, [
                 (self.artist, self.event("fresh", today + timedelta(days=1))),
-            ], {**self.stats, "failed_sources": 1})
+            ], {**self.stats, "failed_sources": 1, "sources": [
+                {"name": "Example Calendar", "listings": 0, "error": "HTTP 403"},
+            ]})
             return 1
 
         output = io.StringIO()
@@ -95,6 +97,7 @@ class ListingTests(unittest.TestCase):
             self.assertEqual(main(["--config", str(self.config), "list", "--refresh"]), 1)
         self.assertIn("Upcoming matching concerts: 1", output.getvalue())
         self.assertIn("1 source failures", output.getvalue())
+        self.assertIn("Unavailable: Example Calendar (HTTP 403)", output.getvalue())
 
 
 if __name__ == "__main__":

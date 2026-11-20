@@ -119,6 +119,17 @@ def _day(value: object) -> date | None:
         return None
 
 
+def _local_day(value: object) -> date | None:
+    """Use the Spanish calendar day for timestamps with an explicit offset."""
+    if isinstance(value, str) and "T" in value:
+        try:
+            stamp = datetime.fromisoformat(value)
+            return stamp.astimezone(MADRID).date() if stamp.tzinfo else stamp.date()
+        except ValueError:
+            return None
+    return _day(value)
+
+
 def _catalog_day(value: object) -> date | None:
     try:
         return datetime.strptime(_text(value), "%d/%m/%Y").date()
@@ -339,11 +350,13 @@ def _jsonld_nodes(page: str) -> list[dict]:
 def _schema_event(item: dict, page_url: str, settings: dict) -> Event | None:
     name = _text(settings["name"])
     title = _text(item.get("name"))
-    day = _day(item.get("startDate"))
+    day = _local_day(item.get("startDate"))
     if not (title and day):
         return None
     blocked = {"EventCancelled", "EventPostponed", "EventMovedOnline"}
     if _schema_types(item.get("eventStatus")) & blocked:
+        return None
+    if "OnlineEventAttendanceMode" in _schema_types(item.get("eventAttendanceMode")):
         return None
     location = item.get("location", {})
     if isinstance(location, list):
@@ -364,13 +377,13 @@ def _schema_event(item: dict, page_url: str, settings: dict) -> Event | None:
     )
     url = _public_url(item.get("url"), page_url) or page_url
     identifier = _text(item.get("@id")) or f"{url}#{day.isoformat()}:{title}"
-    end = _day(item.get("endDate"))
+    end = _local_day(item.get("endDate"))
     return Event(
         name, identifier, day, title, names,
         _text(location.get("name")) or _text(settings.get("venue")),
         _text(address.get("addressLocality")) or _text(settings.get("city")),
         _country(address.get("addressCountry")) or _country(settings.get("country")),
-        _text(settings.get("province")) or _text(address.get("addressRegion")) or None,
+        _text(address.get("addressRegion")) or _text(settings.get("province")) or None,
         url,
         starts_at=_text(item.get("startDate")) if "T" in _text(item.get("startDate")) else None,
         ends_on=end if end and end > day else None,
@@ -696,5 +709,7 @@ def collect_sources(
         ))
     for config in settings.get("jsonld", []):
         jobs.append((_text(config.get("name")) or "JSON-LD", lambda config=config: _jsonld(config)))
+    from .web_sources import agenda_jobs
+    jobs.extend(agenda_jobs(settings, today, until))
     with ThreadPoolExecutor(max_workers=4) as executor:
         return list(executor.map(lambda job: _collect(job[0], job[1], today, until), jobs))

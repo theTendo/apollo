@@ -144,6 +144,8 @@ def scan(config: dict, db, today: date) -> int:
         "failed_sources": failed,
         "tracked_artists": len(artists),
         "origin_errors": origin_errors,
+        "sources": [{"name": source.name, "listings": len(source.events), "error": source.error}
+                    for source in sources],
     }
     added = save_scan(db, today, matches, stats)
     _LOG.info("%d new matching concerts queued.", added)
@@ -189,6 +191,9 @@ def list_concerts(db, today: date, *, as_json: bool = False):
               f"{latest['successful_sources']} successful sources | "
               f"{latest['failed_sources']} source failures | "
               f"{latest['origin_errors']} artist lookup failures")
+        for source in latest.get("sources", []):
+            if source.get("error"):
+                print(f"  Unavailable: {source['name']} ({source['error']})")
     else:
         print("No scan recorded. Run apollo scan to fetch concert listings.")
     for concert in concerts:
