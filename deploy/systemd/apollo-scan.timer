@@ -1,0 +1,11 @@
+[Unit]
+Description=Scan concert sources daily at 04:00 Europe/Madrid
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Europe/Madrid
+AccuracySec=1s
+Persistent=true
+Unit=apollo-scan.service
+
+[Install]
+WantedBy=timers.target

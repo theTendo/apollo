@@ -12,7 +12,7 @@ class ConfigError(ValueError):
 def load_config(path: Path) -> dict:
     with path.open("rb") as file:
         data = tomllib.load(file)
-    allowed = {"ampache", "musicbrainz", "radar", "sources", "smtp", "artists"}
+    allowed = {"ampache", "musicbrainz", "apollo", "sources", "smtp", "artists"}
     unexpected = data.keys() - allowed
     if unexpected:
         raise ConfigError(f"Unknown configuration section: {min(unexpected)}")

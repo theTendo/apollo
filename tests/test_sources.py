@@ -3,7 +3,7 @@ from datetime import date
 from unittest import TestCase
 from unittest.mock import patch
 
-from concert_radar import sources
+from apollo import sources
 
 
 class SourceTests(TestCase):

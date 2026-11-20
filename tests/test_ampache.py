@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs
 from unittest.mock import patch
 
-from concert_radar.ampache import AmpacheClient, AmpacheError, DockerAmpacheClient
+from apollo.ampache import AmpacheClient, AmpacheError, DockerAmpacheClient
 
 
 class JsonResponse(io.BytesIO):
@@ -83,8 +83,8 @@ class AmpacheDockerTests(unittest.TestCase):
     def test_accepts_result_after_shell_banner(self):
         client = DockerAmpacheClient("https://music.example", "ampache", "music@server")
         data = {"artist": [{"id": 5, "name": "Local Band", "mbid": None}], "genre": []}
-        stdout = b"Server banner\nCONCERT_RADAR_CATALOG=" + json.dumps(data).encode() + b"\n"
-        with patch("concert_radar.ampache.subprocess.run", return_value=subprocess.CompletedProcess(
+        stdout = b"Server banner\nAPOLLO_CATALOG=" + json.dumps(data).encode() + b"\n"
+        with patch("apollo.ampache.subprocess.run", return_value=subprocess.CompletedProcess(
             args=[], returncode=0, stdout=stdout, stderr=b"",
         )) as run:
             artist, = client.artists()

@@ -22,7 +22,7 @@ PAGE_SIZE = 200
 _MUSICBRAINZ_ID = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I
 )
-_DOCKER_CATALOG_PREFIX = b"CONCERT_RADAR_CATALOG="
+_DOCKER_CATALOG_PREFIX = b"APOLLO_CATALOG="
 _CONTAINER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _SSH_TARGET = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9_.:-]*")
 

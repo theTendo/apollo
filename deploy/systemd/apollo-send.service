@@ -1,0 +1,10 @@
+[Unit]
+Description=Send Apollo notifications
+After=apollo-scan.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/apollo
+ExecStart=/opt/apollo/bin/apollo send
+UMask=0077
+TimeoutStartSec=5min

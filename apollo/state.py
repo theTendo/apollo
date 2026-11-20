@@ -159,13 +159,16 @@ def store_match(db: sqlite3.Connection, artist: TrackedArtist, event: Event) -> 
     return inserted
 
 
-def pending_concerts(db: sqlite3.Connection, today: date) -> list[dict]:
+def upcoming_concerts(
+    db: sqlite3.Connection, today: date, *, pending_only: bool = False
+) -> list[dict]:
+    """Return future matches, including delivered concerts unless requested otherwise."""
     concerts = {}
     rows = db.execute(
         """SELECT c.id, c.data, l.url, l.source FROM concerts AS c
            LEFT JOIN listings AS l ON l.concert_id = c.id
-           WHERE c.delivered_on IS NULL AND c.expires_on >= ?
-           ORDER BY c.event_date, c.id, l.rowid""", (today.isoformat(),),
+           WHERE c.expires_on >= ? AND (? = 0 OR c.delivered_on IS NULL)
+           ORDER BY c.event_date, c.id, l.rowid""", (today.isoformat(), int(pending_only)),
     )
     for row in rows:
         concert_id = row["id"]
@@ -174,6 +177,10 @@ def pending_concerts(db: sqlite3.Connection, today: date) -> list[dict]:
         if row["url"]:
             concerts[concert_id]["links"].setdefault(row["url"], row["source"])
     return list(concerts.values())
+
+
+def pending_concerts(db: sqlite3.Connection, today: date) -> list[dict]:
+    return upcoming_concerts(db, today, pending_only=True)
 
 
 def mark_delivered(db: sqlite3.Connection, ids: tuple[int, ...], today: date):

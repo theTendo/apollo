@@ -1,0 +1,3 @@
+#!/bin/sh
+# Keep the project launcher anchored to its installation directory.
+exec /opt/apollo/bin/apollo "$@"

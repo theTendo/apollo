@@ -1,6 +1,6 @@
-# Concert Radar
+# Apollo
 
-Concert Radar reads the artist catalog from Ampache and checks upcoming concerts in Spain. It tracks dates in **Bizkaia** for artists from Spain and dates **anywhere in Spain** for artists from elsewhere. It queues qualifying announcements for a 09:00 email in `Europe/Madrid` and sends a short status email after more than 30 days without a new match.
+Apollo reads the artist catalog from Ampache and checks upcoming concerts in Spain. It tracks dates in **Bizkaia** for artists from Spain and dates **anywhere in Spain** for artists from elsewhere. It queues qualifying announcements for a 09:00 email in `Europe/Madrid` and sends a short status email after more than 30 days without a new match.
 
 ## Setup
 
@@ -23,13 +23,17 @@ Set a contact email or URL in `MUSICBRAINZ_CONTACT` to enable automatic artist v
 ## Run and inspect
 
 ```sh
-bin/concert-radar --config config.toml artists
-bin/concert-radar --config config.toml artists --review
-bin/concert-radar --config config.toml artists --inventory
-bin/concert-radar --config config.toml scan
-bin/concert-radar --config config.toml send --dry-run
+apollo
+apollo list --refresh
+apollo list --json
+bin/apollo --config config.toml artists
+bin/apollo --config config.toml artists --review
+bin/apollo --config config.toml artists --inventory
+bin/apollo --config config.toml scan
+bin/apollo --config config.toml send --dry-run
 ```
 
+- Running `apollo` without arguments lists all stored upcoming matches in date order, including concerts already emailed. It shows dates, artists, venues, cities, source links, and the last scan's date and failure counts. This local query works without contacting Ampache or concert providers and does not change delivery state. `list --refresh` scans before listing; `list --json` exports the same concerts as JSON. A refresh returns a nonzero status if any source fails, while still listing the available matches.
 - `artists` writes the imported catalog as JSON to standard output. Each record includes the Ampache artist ID and page, resolution status, country code, and `is_spanish` flag. The `origin_source` field distinguishes MusicBrainz results from manual overrides.
 - `artists --review` writes entries needing review, such as ambiguous identities and performers whose country is unknown. Explicit exclusions are omitted.
 - `artists --inventory` reads Ampache, existing lookups and manual overrides without making MusicBrainz requests. Use it with `--review` to inspect unresolved entries in the current inventory.
@@ -40,13 +44,13 @@ Keep exports in the ignored `private/` directory. The state database and local s
 
 ```sh
 mkdir -p -m 700 private
-(umask 077; bin/concert-radar --config config.toml artists > private/artists.json)
-(umask 077; bin/concert-radar --config config.toml artists --review > private/artists-review.json)
+(umask 077; bin/apollo --config config.toml artists > private/artists.json)
+(umask 077; bin/apollo --config config.toml artists --review > private/artists-review.json)
 ```
 
 ### Review artist identities
 
-Ampache can produce artist pages for genre names that were stored in artist tags. Concert Radar flags name-only entries that collide with Ampache genres and holds ambiguous or unverified entries for review. Identification by name requires an exact normalized artist name or performer alias and a single MusicBrainz identity. When the library provides a MusicBrainz artist ID, the script uses that ID directly. Only verified performers with a known country are eligible for alerts.
+Ampache can produce artist pages for genre names that were stored in artist tags. Apollo flags name-only entries that collide with Ampache genres and holds ambiguous or unverified entries for review. Identification by name requires an exact normalized artist name or performer alias and a single MusicBrainz identity. When the library provides a MusicBrainz artist ID, the script uses that ID directly. Only verified performers with a known country are eligible for alerts.
 
 The `country` field uses ISO 3166-1 alpha-2 codes. MusicBrainz's associated country usually reflects an artist's origin and can reflect their main country of activity. The script queries MusicBrainz at most once per second. It caches verified lookups for 90 days by default and refreshes unresolved lookups after at most seven days. The first catalog run can take several minutes. An unresolved country leaves `is_spanish` unknown and prevents automated alerts until the entry is resolved. See [MusicBrainz artist guidelines](https://musicbrainz.org/doc/Style/Artist) and [API rate limits](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting).
 
@@ -87,12 +91,32 @@ Coverage depends on the calendars a promoter uses and when they publish confirme
 
 ## Schedule daily checks
 
-Run `scan` at 04:00 and `send` at 09:00, both in `Europe/Madrid`. These are example crontab entries. Replace the project path with your local checkout path. Set the scheduler to `Europe/Madrid`. Cron implementations that support `CRON_TZ` can use the directive shown here.
+### Installed server
+
+The installation in `/opt/apollo` uses user systemd timers. The bundled units explicitly schedule `scan` at **04:00 Europe/Madrid** and `send` at **09:00 Europe/Madrid**, including daylight saving changes. User lingering must be enabled so the timers run after logout; it is already enabled for `tendo` on this server. `Persistent=true` catches missed activations when the user manager restarts. The send command still enforces its 09:00 delivery gate. A catch-up before 09:00 waits for that day's normal send activation.
+
+```sh
+mkdir -p ~/.config/systemd/user ~/.local/bin
+cp deploy/systemd/apollo-* ~/.config/systemd/user/
+install -m 755 bin/apollo-global ~/.local/bin/apollo
+systemctl --user daemon-reload
+systemctl --user enable --now apollo-scan.timer apollo-send.timer
+systemctl --user list-timers 'apollo-*'
+journalctl --user -u apollo-scan.service -u apollo-send.service -n 80
+```
+
+The installed `apollo` command lives in `/home/tendo/.local/bin`, which is already on the user's `PATH`, and works from any directory. The launcher loads `/opt/apollo/.env`. SMTP uses the same local Postfix relay as Grafana (`tendo-server.urtzi.es:25`, verified STARTTLS); the sender and recipient are copied from Quiniela into Apollo's private `.env`. Postfix keeps and uses the existing upstream authentication, so Apollo needs no duplicate SMTP password.
+
+To change the hours, edit the `OnCalendar` entries in `~/.config/systemd/user/apollo-{scan,send}.timer`, then run `systemctl --user daemon-reload` and restart both timers. Do not also enable cron entries for the same installation.
+
+### Alternative: cron
+
+These are example crontab entries for installations without systemd timers. Replace the project path with your local checkout path. Set the scheduler to `Europe/Madrid`. Cron implementations that support `CRON_TZ` can use the directive shown here.
 
 ```cron
 CRON_TZ=Europe/Madrid
-0 4 * * * /absolute/path/to/concert-radar/bin/concert-radar --config config.toml scan
-0 9 * * * /absolute/path/to/concert-radar/bin/concert-radar --config config.toml send
+0 4 * * * /absolute/path/to/apollo/bin/apollo --config config.toml scan
+0 9 * * * /absolute/path/to/apollo/bin/apollo --config config.toml send
 ```
 
 Cron jobs use the same state database as manual runs and the launcher's `.env`. If your cron daemon sends mail for command output, route that output to a local log or set `MAILTO=""` for these jobs. Keep the state database between runs so the script remembers which concerts it has already sent. An empty digest becomes a heartbeat only after more than `heartbeat_days` without a new matching concert or a recent heartbeat, and only when that day's scan reached a concert source successfully. A heartbeat identifies any partial source or artist lookup failures.

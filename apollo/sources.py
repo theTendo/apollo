@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 from .geography import is_in_bizkaia, place_key
 
-USER_AGENT = "ConcertRadar/1.0 (personal concert calendar)"
+USER_AGENT = "Apollo/1.0 (personal concert calendar)"
 TIMEOUT = 12
 MAX_RESPONSE = 20_000_000
 KULTURKLIK = (

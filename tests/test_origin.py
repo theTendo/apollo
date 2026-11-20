@@ -5,8 +5,8 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
-from concert_radar.ampache import AmpacheArtist
-from concert_radar.origin import Origin, OriginError, OriginResolver
+from apollo.ampache import AmpacheArtist
+from apollo.origin import Origin, OriginError, OriginResolver
 
 
 _MBID = "549d2be3-5fc4-433c-848e-804d4fb2e49b"
@@ -25,7 +25,7 @@ def musicbrainz_artist(name, *, mbid=_MBID, country=None, **fields):
 
 class OriginResolverTests(unittest.TestCase):
     def setUp(self):
-        self.resolver = OriginResolver("ConcertRadar/1.0 (radar@example.org)")
+        self.resolver = OriginResolver("Apollo/1.0 (apollo@example.org)")
 
     def test_verified_country_and_spanish_flag(self):
         for country, is_spanish in (("ES", True), ("AR", False), (None, None)):
@@ -91,8 +91,8 @@ class OriginResolverTests(unittest.TestCase):
             raise error
 
         with (
-            patch("concert_radar.origin.urlopen", side_effect=failed_request),
-            patch("concert_radar.origin.time.sleep"),
+            patch("apollo.origin.urlopen", side_effect=failed_request),
+            patch("apollo.origin.time.sleep"),
         ):
             status = 404
             self.assertEqual(self.resolver.resolve(artist("Entry", mbid=_MBID)).status, "unresolved")
@@ -109,9 +109,9 @@ class OriginResolverTests(unittest.TestCase):
             io.BytesIO(json.dumps(entry).encode()),
         ]
         with (
-            patch("concert_radar.origin.urlopen", side_effect=replies) as request,
-            patch("concert_radar.origin.time.monotonic", return_value=100),
-            patch("concert_radar.origin.time.sleep") as sleep,
+            patch("apollo.origin.urlopen", side_effect=replies) as request,
+            patch("apollo.origin.time.monotonic", return_value=100),
+            patch("apollo.origin.time.sleep") as sleep,
         ):
             for _ in range(2):
                 self.assertEqual(self.resolver.resolve(artist("Entry", mbid=_MBID)).country, "ES")
@@ -122,8 +122,8 @@ class OriginResolverTests(unittest.TestCase):
     def test_a_long_retry_after_pauses_future_requests_for_this_run(self):
         response = HTTPError("", 429, "Limited", {"Retry-After": "3600"}, io.BytesIO())
         with (
-            patch("concert_radar.origin.urlopen", side_effect=response) as request,
-            patch("concert_radar.origin.time.sleep") as sleep,
+            patch("apollo.origin.urlopen", side_effect=response) as request,
+            patch("apollo.origin.time.sleep") as sleep,
         ):
             with self.assertRaisesRegex(OriginError, "HTTP 429"):
                 self.resolver.resolve(artist("Entry", mbid=_MBID))
@@ -134,13 +134,13 @@ class OriginResolverTests(unittest.TestCase):
 
     def test_search_escapes_quotes_and_identifies_the_application(self):
         response = io.BytesIO(json.dumps({"count": 0, "artists": []}).encode())
-        with patch("concert_radar.origin.urlopen", return_value=response) as request:
+        with patch("apollo.origin.urlopen", return_value=response) as request:
             result = self.resolver.resolve(artist('Act "One"'))
         self.assertEqual(result.status, "unresolved")
         requested = request.call_args.args[0]
         query = parse_qs(urlsplit(requested.full_url).query)
         self.assertEqual(query["query"], ['artistaccent:"Act \\"One\\"" OR alias:"Act \\"One\\""'])
-        self.assertEqual(requested.get_header("User-agent"), "ConcertRadar/1.0 (radar@example.org)")
+        self.assertEqual(requested.get_header("User-agent"), "Apollo/1.0 (apollo@example.org)")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,9 @@
+[Unit]
+Description=Scan upcoming concerts for Ampache artists
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/apollo
+ExecStart=/opt/apollo/bin/apollo scan
+UMask=0077
+TimeoutStartSec=2h

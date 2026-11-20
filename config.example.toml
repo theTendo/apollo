@@ -9,8 +9,8 @@ container = "ampache"
 contact_env = "MUSICBRAINZ_CONTACT"
 cache_days = 90
 
-[radar]
-state_path = "state/radar.sqlite3"
+[apollo]
+state_path = "state/apollo.sqlite3"
 lookahead_days = 365
 heartbeat_days = 30
 

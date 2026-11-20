@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // Run inside the Ampache container. Database connection settings stay in this process.
-$marker = 'CONCERT_RADAR_CATALOG=';
+$marker = 'APOLLO_CATALOG=';
 $configFiles = [
     '/var/www/config/ampache.cfg.php',
     '/var/www/html/config/ampache.cfg.php',

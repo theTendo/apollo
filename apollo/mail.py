@@ -34,7 +34,7 @@ def prepare_notification(db, today: date, heartbeat_days: int) -> Notification |
     if quiet_days <= heartbeat_days:
         return None
     text = [
-        "Concert Radar is active.",
+        "Apollo is active.",
         "",
         f"No new matching concerts were detected in the last {quiet_days} days.",
         f"Today's scan checked {scan['tracked_artists']} verified artists and "
@@ -45,12 +45,12 @@ def prepare_notification(db, today: date, heartbeat_days: int) -> Notification |
             f"Today's scan had {scan['failed_sources']} source failures and "
             f"{scan['origin_errors']} artist lookup failures."
         )
-    return Notification("Concert Radar is active", "\n".join(text) + "\n", ())
+    return Notification("Apollo is active", "\n".join(text) + "\n", ())
 
 
 def concert_digest(concerts: list[dict]) -> Notification:
     count = len(concerts)
-    subject = f"Concert Radar: {count} new concert" + ("s" if count != 1 else "")
+    subject = f"Apollo: {count} new concert" + ("s" if count != 1 else "")
     lines = ["New matching concert announcements", ""]
     for concert in concerts:
         when = concert["date"]
@@ -91,7 +91,7 @@ def send_notification(notification: Notification, smtp: dict, today: date):
         raise ConfigError("Set a single SMTP sender and a single recipient address.")
     identity = notification.ids or (today.isoformat(),)
     digest = hashlib.sha256(repr((sender, recipient, identity)).encode()).hexdigest()
-    message["Message-ID"] = f"<{digest}@concert-radar.local>"
+    message["Message-ID"] = f"<{digest}@apollo.local>"
     message.set_content(notification.body)
     context = ssl.create_default_context()
     if security == "ssl":

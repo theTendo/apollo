@@ -1,4 +1,4 @@
-"""Command-line orchestration for Concert Radar."""
+"""Command-line orchestration for Apollo."""
 
 import argparse
 import json
@@ -7,6 +7,7 @@ import smtplib
 import sqlite3
 import sys
 import tomllib
+from contextlib import nullcontext
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -18,10 +19,11 @@ from .matching import TrackedArtist, match_events
 from .origin import Origin, OriginError, OriginResolver
 from .sources import SourceArtist, collect_sources
 from .state import (
-    StateBusy, get_origin, mark_delivered, open_state, put_origin, run_lock, save_scan
+    StateBusy, get_origin, get_setting, mark_delivered, open_state, put_origin,
+    run_lock, save_scan, upcoming_concerts
 )
 
-_LOG = logging.getLogger("concert-radar")
+_LOG = logging.getLogger("apollo")
 _SEND_AT = time(9)
 
 
@@ -46,7 +48,7 @@ def refresh_artists(config: dict, db, today: date, *, inventory: bool = False):
     )
     if contact and (not contact.strip().isascii() or "\n" in contact or "\r" in contact):
         raise ConfigError("The MusicBrainz contact must be an ASCII email address or URL.")
-    agent = f"ConcertRadar/1.0 ({contact.strip()})" if contact.strip() else "ConcertRadar/1.0"
+    agent = f"Apollo/1.0 ({contact.strip()})" if contact.strip() else "Apollo/1.0"
     resolver = OriginResolver(agent)
     prefixes = config["ampache"].get("exclude_name_prefixes", [])
     if not isinstance(prefixes, list) or any(
@@ -121,7 +123,7 @@ def scan(config: dict, db, today: date) -> int:
     rows, artists, origin_errors = refresh_artists(config, db, today)
     _LOG.info("Ampache returned %d artist pages. Verified performers with known origin: %d.",
               len(rows), len(artists))
-    horizon = setting_int(config["radar"], "lookahead_days", 365, 1, 730)
+    horizon = setting_int(config["apollo"], "lookahead_days", 365, 1, 730)
     until = today + timedelta(days=horizon)
     sources = collect_sources(config["sources"], [artist.source_artist for artist in artists], today, until)
     if not sources:
@@ -153,7 +155,7 @@ def deliver(config: dict, db, now: datetime, *, dry_run: bool) -> int:
         _LOG.info("Delivery opens at 09:00 Europe/Madrid.")
         return 0
     today = now.date()
-    heartbeat_days = setting_int(config["radar"], "heartbeat_days", 30, 1, 365)
+    heartbeat_days = setting_int(config["apollo"], "heartbeat_days", 30, 1, 365)
     notification = prepare_notification(db, today, heartbeat_days)
     if notification is None:
         _LOG.info("No email is due.")
@@ -173,10 +175,40 @@ def deliver(config: dict, db, now: datetime, *, dry_run: bool) -> int:
     return 0
 
 
+def list_concerts(db, today: date, *, as_json: bool = False):
+    """List all upcoming stored matches without changing their delivery state."""
+    concerts = upcoming_concerts(db, today)
+    if as_json:
+        json.dump(concerts, sys.stdout, indent=2, ensure_ascii=False)
+        print()
+        return
+    print(f"Upcoming matching concerts: {len(concerts)}")
+    latest = get_setting(db, "latest_scan")
+    if latest:
+        print(f"Last scan: {latest['day']} | "
+              f"{latest['successful_sources']} successful sources | "
+              f"{latest['failed_sources']} source failures | "
+              f"{latest['origin_errors']} artist lookup failures")
+    else:
+        print("No scan recorded. Run apollo scan to fetch concert listings.")
+    for concert in concerts:
+        when = concert["date"]
+        if concert["ends_on"] and concert["ends_on"] != when:
+            when += f" to {concert['ends_on']}"
+        where = ", ".join(part for part in (concert["venue"], concert["city"]) if part)
+        print(f"\n{when} | {concert['artist']} | {where}")
+        for url, source in concert["links"].items():
+            print(f"  {source}: {url}")
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Track matching concerts for Ampache artists.")
+    parser = argparse.ArgumentParser(prog="apollo", description="Track upcoming concerts for Ampache artists with Apollo.")
     parser.add_argument("--config", type=Path, default=Path("config.toml"), help="TOML configuration path")
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command")
+    parser.set_defaults(command="list", refresh=False, as_json=False)
+    listing = commands.add_parser("list", help="List all upcoming matches, including emailed concerts (default)")
+    listing.add_argument("--refresh", action="store_true", help="Scan sources before listing concerts")
+    listing.add_argument("--json", dest="as_json", action="store_true", help="Print concerts as JSON")
     artists = commands.add_parser("artists", help="Print the artist inventory as JSON")
     artists.add_argument("--review", action="store_true", help="Show performers awaiting verification")
     artists.add_argument("--inventory", action="store_true", help="Use existing metadata without MusicBrainz requests")
@@ -187,10 +219,15 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
     try:
         config = load_config(args.config)
-        path = args.config.resolve().parent / setting_text(config["radar"], "state_path", "state/radar.sqlite3")
+        path = args.config.resolve().parent / setting_text(config["apollo"], "state_path", "state/apollo.sqlite3")
         operation = "send" if args.command == "send" else "scan"
         now = datetime.now(ZoneInfo("Europe/Madrid"))
-        with run_lock(path, operation), open_state(path) as db:
+        lock = nullcontext() if args.command == "list" and not args.refresh else run_lock(path, operation)
+        with lock, open_state(path) as db:
+            if args.command == "list":
+                result = scan(config, db, now.date()) if args.refresh else 0
+                list_concerts(db, now.date(), as_json=args.as_json)
+                return result
             if args.command == "scan":
                 return scan(config, db, now.date())
             if args.command == "send":

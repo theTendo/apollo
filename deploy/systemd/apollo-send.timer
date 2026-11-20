@@ -1,0 +1,11 @@
+[Unit]
+Description=Send concert notifications daily at 09:00 Europe/Madrid
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 Europe/Madrid
+AccuracySec=1s
+Persistent=true
+Unit=apollo-send.service
+
+[Install]
+WantedBy=timers.target

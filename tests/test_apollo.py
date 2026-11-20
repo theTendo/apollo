@@ -9,12 +9,12 @@ from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from concert_radar.__main__ import deliver
-from concert_radar.geography import is_in_bizkaia
-from concert_radar.mail import Notification, prepare_notification, send_notification
-from concert_radar.matching import TrackedArtist, match_events
-from concert_radar.sources import Event, SourceArtist
-from concert_radar.state import open_state, save_scan
+from apollo.__main__ import deliver
+from apollo.geography import is_in_bizkaia
+from apollo.mail import Notification, prepare_notification, send_notification
+from apollo.matching import TrackedArtist, match_events
+from apollo.sources import Event, SourceArtist
+from apollo.state import open_state, save_scan
 
 TODAY = date(2026, 11, 20)
 SHOW_DAY = date(2027, 2, 15)
@@ -68,7 +68,7 @@ class DeliveryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.state = Path(self.temp.name) / "radar.sqlite3"
+        self.state = Path(self.temp.name) / "apollo.sqlite3"
 
     def test_concert_is_deduplicated_and_delivery_waits_until_nine(self):
         listings = [
@@ -78,15 +78,15 @@ class DeliveryTests(unittest.TestCase):
         with open_state(self.state) as db:
             self.assertEqual(save_scan(db, TODAY, listings, STATS), 1)
             self.assertEqual(save_scan(db, TODAY, listings, STATS), 0)
-            with patch("concert_radar.__main__.send_notification") as send:
+            with patch("apollo.__main__.send_notification") as send:
                 madrid = ZoneInfo("Europe/Madrid")
-                self.assertEqual(deliver({"radar": {}, "smtp": {}}, db,
+                self.assertEqual(deliver({"apollo": {}, "smtp": {}}, db,
                                          datetime(2026, 11, 20, 8, 59, tzinfo=madrid), dry_run=False), 0)
                 send.assert_not_called()
                 pending = prepare_notification(db, TODAY, 30)
                 self.assertIn("first: https://example.com/first", pending.body)
                 self.assertIn("second: https://example.com/second", pending.body)
-                self.assertEqual(deliver({"radar": {}, "smtp": {}}, db,
+                self.assertEqual(deliver({"apollo": {}, "smtp": {}}, db,
                                          datetime(2026, 11, 20, 9, tzinfo=madrid), dry_run=False), 0)
                 send.assert_called_once()
                 self.assertIsNone(prepare_notification(db, TODAY, 30))
@@ -94,10 +94,10 @@ class DeliveryTests(unittest.TestCase):
     def test_failed_delivery_remains_pending(self):
         with open_state(self.state) as db:
             save_scan(db, TODAY, [(SPANISH, make_event("first", "Example DJ", "Bilbao"))], STATS)
-            with patch("concert_radar.__main__.send_notification", side_effect=OSError):
+            with patch("apollo.__main__.send_notification", side_effect=OSError):
                 now = datetime(2026, 11, 20, 9, tzinfo=ZoneInfo("Europe/Madrid"))
-                with self.assertLogs("concert-radar", level="ERROR"):
-                    self.assertEqual(deliver({"radar": {}, "smtp": {}}, db, now, dry_run=False), 1)
+                with self.assertLogs("apollo", level="ERROR"):
+                    self.assertEqual(deliver({"apollo": {}, "smtp": {}}, db, now, dry_run=False), 1)
             self.assertIsNotNone(prepare_notification(db, TODAY, 30))
 
     def test_heartbeat_requires_more_than_thirty_days_and_a_same_day_scan(self):
@@ -112,7 +112,7 @@ class DeliveryTests(unittest.TestCase):
             self.assertIsNone(prepare_notification(db, thirty_one, 30))
             save_scan(db, thirty_one, [], STATS)
             notification = prepare_notification(db, thirty_one, 30)
-            self.assertEqual(notification.subject, "Concert Radar is active")
+            self.assertEqual(notification.subject, "Apollo is active")
             self.assertIn("last 31 days", notification.body)
 
     def test_state_persists_in_a_real_sqlite_file(self):
@@ -124,18 +124,18 @@ class DeliveryTests(unittest.TestCase):
     def test_starttls_sends_an_english_message_to_the_single_configured_recipient(self):
         smtp = {"host": "smtp.example.com"}
         env = {
-            "SMTP_USERNAME": "radar",
+            "SMTP_USERNAME": "apollo",
             "SMTP_PASSWORD": "example-password",
-            "SMTP_FROM": "radar@example.com",
+            "SMTP_FROM": "apollo@example.com",
             "SMTP_TO": "listener@example.com",
         }
-        notice = Notification("Concert Radar: 1 new concert", "Example Band in Madrid", (1,))
-        with patch.dict("os.environ", env, clear=True), patch("concert_radar.mail.smtplib.SMTP") as factory:
+        notice = Notification("Apollo: 1 new concert", "Example Band in Madrid", (1,))
+        with patch.dict("os.environ", env, clear=True), patch("apollo.mail.smtplib.SMTP") as factory:
             send_notification(notice, smtp, TODAY)
         factory.assert_called_once_with("smtp.example.com", 587, timeout=25)
         connection = factory.return_value
         connection.starttls.assert_called_once()
-        connection.login.assert_called_once_with("radar", "example-password")
+        connection.login.assert_called_once_with("apollo", "example-password")
         message = connection.send_message.call_args.args[0]
         self.assertEqual(message["To"], "listener@example.com")
         self.assertEqual(message["Subject"], notice.subject)
