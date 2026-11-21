@@ -57,6 +57,8 @@ ssh -N -L 8787:127.0.0.1:8787 tendo@urtzi.es
 
 Keep that session open and visit [the dashboard](http://127.0.0.1:8787) on your device. The web process reads the SQLite database and the private tour snapshot, and launches the Apollo CLI for requested refreshes. These files stay in the existing state directory.
 
+Header illustration by Alphonse Mucha, 1898. [Music, from The Arts series](https://commons.wikimedia.org/wiki/File:Alfons_Mucha_-_The_Arts_Music,_1898.jpg).
+
 ### Worldwide tour status
 
 `apollo --tour` (also `apollo tour`) lists followed artists with upcoming physical live dates **in any country**, including Spanish performers playing outside Bizkaia. It reads the current Ampache inventory and existing identity verification, then consults public Songkick artist calendars. When available, MusicBrainz's external links identify the correct Songkick profile; otherwise a unique exact name or verified alias is required. No new API credential is needed. Artist profile requests are spaced at least one second apart; the first lookup of a large library can take several minutes and reports progress to standard error.

@@ -78,9 +78,6 @@ button:disabled { cursor: wait; }
   background: #354e3d;
 }
 .hero-art img { display: block; width: min(100%, 13.1rem); height: auto; outline: 1px solid #9b8250; outline-offset: 3px; }
-.hero-art figcaption { margin-top: .72rem; text-align: center; font-size: .825rem; }
-.hero-art a { color: #f4e0b9; text-decoration-thickness: 1px; text-decoration-color: #bba577; }
-.hero-art a:focus-visible { outline-color: #f4e0b9; }
 .hero-label { display: flex; align-items: center; gap: .48rem; font-size: .875rem; letter-spacing: .105em; text-transform: uppercase; font-weight: 650; color: #f0d8a5; }
 .hero h1 { margin: .65rem 0 0; font: 600 clamp(3.3rem, 6.3vw, 6rem)/.9 var(--serif); letter-spacing: -.045em; }
 .hero p { max-width: 25rem; margin: 1.12rem 0 0; color: #f4edda; font-size: 1rem; }
@@ -192,7 +189,6 @@ button:disabled { cursor: wait; }
   .hero p { font-size: .95rem; line-height: 1.4; }
   .hero-ornament { margin-top: 1.05rem; }
   .hero-art { margin: .6rem .6rem .6rem 0; padding: .78rem .55rem .58rem; }
-  .hero-art figcaption { font-size: .75rem; line-height: 1.3; }
   .insights { max-width: none; }
   .dashboard { margin-top: 1.8rem; }
   .listing-heading { align-items: stretch; }
