@@ -23,6 +23,7 @@ _STATIC_ROUTES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/hero.webp": ("hero.webp", "image/webp"),
+    "/cormorant-garamond.woff2": ("cormorant-garamond.woff2", "font/woff2"),
 }
 _LOCAL_HOST = re.compile(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", re.IGNORECASE)
 _CONCERT_FIELDS = ("artist", "title", "city", "venue", "date", "ends_on")

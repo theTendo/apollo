@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#f5f1e8">
+  <meta name="theme-color" content="#f6f1e4">
   <meta name="description" content="Upcoming concerts and worldwide tour dates for your Apollo library.">
   <title>Apollo · Concerts</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
@@ -14,8 +14,8 @@
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="icon-sheet" aria-hidden="true">
     <symbol id="icon-apollo" viewBox="0 0 40 40">
-      <circle cx="20" cy="20" r="18.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <path d="M9 24.5h4l3-9 4.2 13 4.3-17 3 13h3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <ellipse cx="20" cy="20" rx="17" ry="18.5" fill="none" stroke="currentColor" stroke-width="1.15"/>
+      <path d="M16 32h8m-4-2c-4-4-9-5-9-11 0-3 1.7-5.6 2.3-8.1.4-1.7-.5-3-1.8-2.9-1.4.1-1.9 1.6-1 2.5m9.5 19.5c4-4 9-5 9-11 0-3-1.7-5.6-2.3-8.1-.4-1.7.5-3 1.8-2.9 1.4.1 1.9 1.6 1 2.5M13 15c4.6-2 9.4-2 14 0m-10 0v10m3-11v13m3-12v10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
     </symbol>
     <symbol id="icon-search" viewBox="0 0 24 24">
       <circle cx="10.75" cy="10.75" r="6.25"/><path d="m15.5 15.5 4 4"/>
@@ -66,9 +66,19 @@
           <svg class="icon" aria-hidden="true"><use id="hero-icon" href="#icon-calendar"></use></svg>
           <span id="hero-label">Concert calendar</span>
         </div>
-        <h1 id="page-title">On the calendar.</h1>
+        <h1 id="page-title">On the calendar</h1>
         <p id="hero-description">Upcoming shows in Spain from the artists you follow on Ampache.</p>
+        <svg class="hero-ornament" viewBox="0 0 238 30" fill="none" aria-hidden="true" focusable="false">
+          <g stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 22c30 0 57-1 79-10 10-4 19-5 26 0 5 4 3 9-2 9-4 0-6-4-2-6M236 22c-30 0-57-1-79-10-10-4-19-5-26 0-5 4-3 9 2 9 4 0 6-4 2-6"/>
+            <path d="M106 23c6 1 11-1 13-7 2 6 7 8 13 7m-13-7c-5-2-7-8 0-13 7 5 5 11 0 13ZM83 11c-6-7-16-8-25-6 6 5 12 9 21 8m76-2c6-7 16-8 25-6-6 5-12 9-21 8"/>
+          </g>
+        </svg>
       </div>
+      <figure class="hero-art">
+        <img src="./hero.webp" width="690" height="1083" alt="A woman listening to songbirds as her hair and dress curve through an ornate frame.">
+        <figcaption><a href="https://commons.wikimedia.org/wiki/File:Alfons_Mucha_-_The_Arts_Music,_1898.jpg" rel="noreferrer"><cite>Music</cite> · Alphonse Mucha, 1898</a></figcaption>
+      </figure>
     </section>
 
     <div class="dashboard">
@@ -104,7 +114,6 @@
 
   <footer class="footer wrap">
     <span class="footer-brand">Apollo</span>
-    <span>Concerts from your Ampache library</span>
   </footer>
 </body>
 </html>

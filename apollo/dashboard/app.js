@@ -3,12 +3,12 @@
 const byId = (id) => document.getElementById(id);
 const views = {
   upcoming: {
-    icon: 'calendar', label: 'Concert calendar', title: 'On the calendar.',
+    icon: 'calendar', label: 'Concert calendar', title: 'On the calendar',
     description: 'Upcoming shows in Spain from the artists you follow on Ampache.',
     heading: 'Upcoming concerts', search: 'Find artist, venue or city',
   },
   tours: {
-    icon: 'world', label: 'Worldwide tours', title: 'Live dates, worldwide.',
+    icon: 'world', label: 'Worldwide tours', title: 'World tour dates',
     description: 'See where your artists are playing next, wherever the tour takes them.',
     heading: 'Artists with live dates', search: 'Find an artist',
   },
