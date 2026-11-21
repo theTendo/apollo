@@ -49,6 +49,8 @@ Run `apollo web` and open [the dashboard](http://127.0.0.1:8787) in a browser on
 
 Click the refresh button on **Upcoming** to scan concert sources and queue any new matches for the scheduled email. On **Worldwide tours**, the same button checks artist calendars around the world. The dashboard shows progress and loads the results when the lookup finishes. A tour refresh can take several minutes.
 
+The **Worldwide tours** map opens centred on Bilbao. Use the zoom controls, drag the map, or choose **World** for the full view. Markers open the dates and venues at that location and follow the artist and country filters. When the publisher gives no venue coordinates, the map uses the city centre when it can resolve the city. Dates without a location stay in the list.
+
 Use **Ignore** to dim a concert in **Upcoming**. Apollo saves the choice for that concert and keeps it in the list. **Undo ignore** restores the original appearance.
 
 Open **Source health → Manage sources** to enable or disable individual calendar connectors. Choices are saved in the local database and take priority over the corresponding defaults in `[sources]`. They apply to the next scheduled, command-line, or web scan. Turning off a source keeps concerts already found through it.
@@ -62,6 +64,8 @@ ssh -N -L 8787:127.0.0.1:8787 tendo@urtzi.es
 Keep that session open and visit [the dashboard](http://127.0.0.1:8787) on your device. The web process reads the SQLite database and the private tour snapshot, and launches the Apollo CLI for requested refreshes. These files stay in the existing state directory.
 
 Header illustration by Alphonse Mucha, 1898. [Music, from The Arts series](https://commons.wikimedia.org/wiki/File:Alfons_Mucha_-_The_Arts_Music,_1898.jpg).
+
+The map is served locally using [Leaflet 1.9.4](https://leafletjs.com/) and [Leaflet.markercluster 1.5.3](https://github.com/Leaflet/Leaflet.markercluster). The [Natural Earth 1:50m boundaries](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_50m_admin_0_countries.geojson) are bundled as GeoJSON with coordinates rounded to four decimal places. The city index uses [GeoNames](https://www.geonames.org/export/) data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). To rebuild it, run `python3 -m scripts.build_city_catalog /path/to/geonamescache.whl` with the [geonamescache 3.0.2 wheel](https://pypi.org/project/geonamescache/3.0.2/).
 
 ### Worldwide tour status
 

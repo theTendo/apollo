@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from apollo.matching import TrackedArtist
 from apollo.sources import Event, SourceArtist
 from apollo.state import mark_delivered, open_state, pending_concerts, save_scan, set_setting, source_overrides, upcoming_concerts
+from apollo.tour_locations import event_location
 from apollo.web import RefreshJobs, dashboard_data, make_handler, read_dashboard, write_tour_snapshot
 
 
@@ -129,8 +130,25 @@ class DashboardTests(unittest.TestCase):
         tours = dashboard_data(None, self.today, self.tour_report, self.now)["tours"]
         self.assertTrue(tours["available"])
         self.assertFalse(tours["stale"])
-        self.assertEqual(tours["artists"], [{"artist": "Example Artist", "profile_url": "https://example.org/artist",
-                                            "dates": [event]}])
+        [artist] = tours["artists"]
+        [date] = artist["dates"]
+        self.assertEqual({key: date[key] for key in event}, event)
+        self.assertEqual(date["location_precision"], "city")
+        latitude, longitude = date["coordinates"]
+        self.assertAlmostEqual(latitude, 41.15, places=1)
+        self.assertAlmostEqual(longitude, -8.61, places=1)
+
+    def test_tour_location_uses_publisher_coordinates_and_leaves_ambiguous_cities_unmapped(self):
+        event = {"city": "Roswell", "country": "US"}
+        self.assertEqual(event_location(event), {})
+        self.assertEqual(event_location({**event, "coordinates": [91, "nan"]}), {})
+        self.assertEqual(
+            event_location({**event, "coordinates": ["33.4", -104.5]}),
+            {"coordinates": (33.4, -104.5), "location_precision": "venue"},
+        )
+        location = event_location({**event, "region": "New Mexico"})
+        self.assertEqual(location["location_precision"], "city")
+        self.assertAlmostEqual(location["coordinates"][1], -104.5, places=1)
 
     def request(self, path, host="localhost:8765", method="GET", *, jobs=None, headers="", config=None):
         socket = MemorySocket(f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n")

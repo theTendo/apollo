@@ -1,5 +1,7 @@
 'use strict';
 
+import { renderTourMap } from './tour-map.js';
+
 const byId = (id) => document.getElementById(id);
 const views = {
   upcoming: {
@@ -351,6 +353,7 @@ function renderResults() {
   const filters = byId('filters');
   const toursView = state.view === 'tours';
   if (!state.data) {
+    renderTourMap(null);
     total.hidden = filters.hidden = true;
     const subject = toursView ? 'tour dates' : 'concerts';
     if (state.loading) {
@@ -377,6 +380,7 @@ function renderResults() {
   } else {
     rows = concerts.filter((concert) => normalized([concert.artist, concert.title, concert.city, concert.venue].join(' ')).includes(query));
   }
+  renderTourMap(toursView && tours.available ? rows : null, { dateRange, countryName, externalLink });
   const available = toursView ? tours.available : true;
   const hasRows = toursView ? tours.artists.some((artist) => artist.dates.length) : concerts.length > 0;
   total.hidden = !available;

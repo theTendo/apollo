@@ -105,6 +105,25 @@ button:disabled { cursor: wait; }
 .action { min-height: 2.55rem; padding: .35rem .8rem; color: var(--accent-dark); background: var(--surface); border: 1px solid #b59b8b; border-radius: .2rem; font-weight: 650; }
 .action:hover { background: #eee1d4; }
 
+.tour-map-section { margin: 0 0 1.1rem; }
+.map-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem 1rem; margin-bottom: .5rem; }
+#map-status { color: var(--muted); font-size: .85rem; margin: 0; }
+.map-views { display: flex; gap: .35rem; }
+.map-views button { min-height: 2rem; padding: .2rem .65rem; border: 1px solid var(--rule); background: var(--surface); color: var(--accent-dark); font-size: .85rem; }
+.map-views button:hover { background: #eee6d8; }
+#tour-map { height: clamp(19rem, 45vw, 26rem); background: #dbe4dc; border: 1px solid var(--rule); isolation: isolate; }
+.tour-map-pin, .tour-map-cluster { display: grid; place-items: center; border-radius: 50%; font: 700 .85rem/1 var(--sans); font-variant-numeric: tabular-nums; }
+.tour-map-pin { color: #fff4df; background: #764034; border: 2px solid #fff0d3; box-shadow: 0 0 0 1px #764034; }
+.tour-map-cluster { color: #fff4df; background: var(--pine); border: 3px double #e1c28e; box-shadow: 0 0 0 1px var(--pine); }
+#tour-map .leaflet-popup-content-wrapper, #tour-map .leaflet-popup-tip { background: var(--paper); color: var(--ink); }
+#tour-map .leaflet-popup-content { max-width: calc(100vw - 6rem); }
+.tour-map-popup h3 { font: 700 1.35rem/1.1 var(--serif); margin: 0; }
+#tour-map .map-precision { font-size: .8rem; color: var(--muted); margin: .3rem 0; }
+.map-date-list { list-style: none; padding: 0; margin: .5rem 0 0; }
+.map-date-list li { border-top: 1px solid var(--rule); padding: .4rem 0; }
+#tour-map .map-date-list a { color: var(--accent-dark); font-weight: 700; }
+.map-date-details { display: block; color: var(--muted); }
+
 .event-list { list-style: none; padding: 0; margin: 0; }
 .concert { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; gap: 1.35rem; align-items: center; min-height: 7.45rem; padding: 1rem 0; border-bottom: 1px solid var(--rule); }
 .date-block { align-self: start; min-width: 0; min-height: 4.9rem; display: grid; grid-template-columns: 1fr; place-content: center; justify-items: center; padding: .35rem .25rem; font-variant-numeric: tabular-nums; border: 1px solid var(--rule); border-radius: 48% 48% .13rem .13rem / 24% 24% .13rem .13rem; color: var(--accent-dark); background: #f2ebd7; box-shadow: inset 0 0 0 3px var(--paper); }

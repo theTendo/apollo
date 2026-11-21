@@ -22,6 +22,7 @@ from .state import (
     get_setting, ignored_concert_ids, open_state, set_concert_ignored,
     set_source_enabled, source_overrides, upcoming_concerts,
 )
+from .tour_locations import event_location
 
 _LOG = logging.getLogger("apollo")
 _ASSETS = Path(__file__).with_name("dashboard")
@@ -32,6 +33,11 @@ _STATIC_ROUTES = {
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/hero.webp": ("hero.webp", "image/webp"),
     "/cormorant-garamond.woff2": ("cormorant-garamond.woff2", "font/woff2"),
+    "/tour-map.js": ("tour-map.js", "text/javascript; charset=utf-8"),
+    "/map/leaflet.js": ("map/leaflet.js", "text/javascript; charset=utf-8"),
+    "/map/leaflet.css": ("map/leaflet.css", "text/css; charset=utf-8"),
+    "/map/leaflet.markercluster.js": ("map/leaflet.markercluster.js", "text/javascript; charset=utf-8"),
+    "/map/world.json": ("map/world.json", "application/json"),
 }
 _LOCAL_HOST = re.compile(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", re.IGNORECASE)
 _CONCERT_FIELDS = ("artist", "title", "city", "venue", "date", "ends_on")
@@ -116,7 +122,7 @@ def _read_tours(path: Path, today: date, now: datetime) -> dict:
             starts = _iso_date(event.get("date"))
             ends = _iso_date(event.get("ends_on")) or starts
             if starts and ends >= today and _web_url(event.get("url")):
-                dates.append({key: event.get(key) for key in _TOUR_FIELDS})
+                dates.append({**{key: event.get(key) for key in _TOUR_FIELDS}, **event_location(event)})
         if dates:
             profile = row.get("profile_url")
             artists.append({

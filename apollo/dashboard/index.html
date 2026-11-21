@@ -8,6 +8,7 @@
   <meta name="description" content="Upcoming concerts and worldwide tour dates for your Apollo library.">
   <title>Apollo · Concerts</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./map/leaflet.css">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
 </head>
@@ -103,6 +104,16 @@
         </div>
         <p class="sr-only" id="result-status" role="status"></p>
         <div class="notice" id="notice" hidden></div>
+        <section class="tour-map-section" id="tour-map-section" aria-label="Tour map" hidden>
+          <div class="map-toolbar">
+            <p id="map-status" role="status">Loading map…</p>
+            <div class="map-views" aria-label="Map views">
+              <button type="button" id="map-world" disabled>World</button>
+              <button type="button" id="map-bilbao" disabled>Bilbao</button>
+            </div>
+          </div>
+          <div id="tour-map" aria-label="Interactive map of tour dates"></div>
+        </section>
         <div id="results">
           <div class="placeholder" role="status">Loading your concerts…</div>
         </div>

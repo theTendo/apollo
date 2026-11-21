@@ -15,6 +15,7 @@ from .matching import _EXCLUDED_TITLES
 from .origin import OriginError, OriginResolver
 from .sources import SourceError, _day, _event_nodes, _jsonld_nodes, _read, _schema_types, _text
 from .state import get_setting, set_setting
+from .tour_locations import coordinates
 
 SONGKICK = "https://www.songkick.com"
 _LOG = logging.getLogger("apollo")
@@ -126,11 +127,17 @@ def _event_date(item: dict, identifier: str, names: set[str]) -> dict | None:
         country = country.get("name") or country.get("identifier")
     if not day:
         return None
-    return {
+    event = {
         "date": day.isoformat(), "ends_on": end.isoformat() if end and end > day else None,
         "city": _text(address.get("addressLocality")), "country": _text(country),
         "venue": _text(location.get("name")), "url": f"{SONGKICK}{url.path}", "source": "Songkick",
     }
+    if region := _text(address.get("addressRegion")):
+        event["region"] = region
+    geo = location.get("geo")
+    if isinstance(geo, dict) and (point := coordinates(geo.get("latitude"), geo.get("longitude"))):
+        event["coordinates"] = point
+    return event
 
 
 def parse_profile(html: str, identifier: str, names: set[str], today: date, until: date) -> dict:
