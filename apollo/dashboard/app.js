@@ -423,7 +423,7 @@ function renderResults() {
 function renderArtistCatalog() {
   const catalog = state.data?.catalog;
   const available = Boolean(catalog?.checked_at);
-  const allArtists = catalog?.artists ?? [];
+  const allArtists = (catalog?.artists ?? []).filter((artist) => !artist.name.startsWith('#'));
   const query = normalized(byId('artist-query').value);
   const rows = allArtists.filter((artist) => normalized(artist.name).includes(query))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -439,7 +439,7 @@ function renderArtistCatalog() {
   } else if (state.error) {
     message = 'Could not reload. Showing the last available catalog.';
   } else if (!rows.length) {
-    message = query ? 'No artists match the search.' : 'The Ampache catalog is empty.';
+    message = query ? 'No artists match the search.' : 'No artists to display.';
   }
   notice.textContent = message;
   notice.hidden = !message;

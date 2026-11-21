@@ -53,7 +53,7 @@ The **Worldwide tours** map opens centred on Bilbao. Use the zoom controls, drag
 
 Use **Ignore** to dim a concert in **Upcoming**. Apollo saves the choice for that concert and keeps it in the list. **Undo ignore** restores the original appearance.
 
-**Artists** lists the Ampache inventory, including entries without a country. Select an artist’s country to correct it, clear it, or restore the catalog value. Apollo saves country corrections locally and uses them in future scans. The green dot means Apollo found an upcoming date. The grey dot means there are no confirmed dates, with a tooltip that distinguishes a checked calendar from an unconfirmed tour. Use the refresh button on this tab to sync the Ampache inventory.
+**Artists** lists the Ampache inventory, including entries without a country. Names beginning with `#` are hidden from the list. Select an artist’s country to correct it, clear it, or restore the catalog value. Apollo saves country corrections locally and uses them in future scans. The green dot means Apollo found an upcoming date. The grey dot means there are no confirmed dates, with a tooltip that distinguishes a checked calendar from an unconfirmed tour. Use the refresh button on this tab to sync the Ampache inventory.
 
 Open **Source health → Manage sources** to enable or disable individual calendar connectors. Choices are saved in the local database and take priority over the corresponding defaults in `[sources]`. They apply to the next scheduled, command-line, or web scan. Turning off a source keeps concerts already found through it.
 
