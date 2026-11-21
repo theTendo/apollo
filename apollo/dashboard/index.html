@@ -52,7 +52,7 @@
       </nav>
       <div class="masthead-status">
         <span id="masthead-data">Loading calendar</span>
-        <button type="button" id="reload" class="icon-button" title="Reload calendar data" aria-label="Reload calendar data">
+        <button type="button" id="reload" class="icon-button" title="Scan concert sources now" aria-label="Scan concert sources now">
           <svg class="icon" aria-hidden="true"><use href="#icon-refresh"></use></svg>
         </button>
       </div>
@@ -60,6 +60,7 @@
   </header>
 
   <main id="content" class="wrap main" tabindex="-1">
+    <div class="notice" id="refresh-status" role="status" hidden></div>
     <section class="hero" aria-labelledby="page-title">
       <div class="hero-inner">
         <div class="hero-label">

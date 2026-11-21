@@ -13,11 +13,30 @@ const views = {
     heading: 'Artists with live dates', search: 'Find an artist',
   },
 };
+const refreshViews = {
+  upcoming: {
+    kind: 'scan',
+    label: 'Scan concert sources now',
+    running: 'Scanning concert sources…',
+    completed: 'Concert scan complete.',
+    partial: 'Concert scan finished. Some sources or artists could not be checked.',
+    failed: 'The concert scan could not finish. Try again shortly.',
+  },
+  tours: {
+    kind: 'tour',
+    label: 'Refresh worldwide tour dates now',
+    running: 'Checking worldwide tour dates… This can take several minutes.',
+    completed: 'Worldwide tour dates updated.',
+    partial: 'Tour refresh finished. Some artists could not be checked.',
+    failed: 'The tour refresh could not finish. Try again shortly.',
+  },
+};
 const dateFormatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
 const monthFormatter = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
 const updatedFormatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Madrid' });
 const countryNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames('en', { type: 'region' }) : null;
-const state = { view: 'upcoming', data: null, error: false, loading: true };
+const state = { view: 'upcoming', data: null, error: false, loading: true, refresh: {} };
+let loadVersion = 0;
 
 function element(tag, className = '', content) {
   const node = document.createElement(tag);
@@ -168,7 +187,7 @@ function scanInsight(scan) {
   const failed = Number(scan.failed_sources) || 0;
   const parts = [heading, element('p', 'snapshot', `${done} / ${done + failed}`), element('p', 'snapshot-description', 'sources responded')];
   const stats = element('dl', 'source-meta');
-  metric(stats, 'Last scan', formatDate(scan.day));
+  metric(stats, 'Last scan', scan.checked_at ? checkTime(scan.checked_at) : formatDate(scan.day));
   metric(stats, 'Unavailable sources', failed);
   parts.push(stats);
   if (Array.isArray(scan.sources) && scan.sources.length) {
@@ -273,10 +292,7 @@ function renderResults() {
   } else if (query || country) {
     showPlaceholder('Nothing matches', 'Try another search or clear your filters.');
   } else if (toursView && !available) {
-    showPlaceholder('Tour dates are not ready yet');
-    const instructions = element('p');
-    instructions.append('Run ', element('code', '', 'apollo --tour'), ' on the server, then reload this page.');
-    byId('results').firstElementChild.append(instructions);
+    showPlaceholder('Tour dates are not ready yet', 'Use the refresh button to check worldwide tour dates.');
   } else if (toursView) {
     showPlaceholder('No upcoming tour dates', 'The latest Songkick snapshot has no upcoming dates for your artists.');
   } else {
@@ -301,7 +317,6 @@ function render() {
   const notice = byId('notice');
   const status = byId('masthead-data');
   let message = '';
-  byId('reload').disabled = state.loading;
   if (state.data) {
     const { tours, scan } = state.data;
     fillCountries(tours);
@@ -309,11 +324,11 @@ function render() {
       status.textContent = tours.checked_at ? `Checked ${checkTime(tours.checked_at)}` : 'No tour snapshot';
       byId('insights').replaceChildren(...tourInsight(tours));
       if (tours.available && tours.stale) {
-        notice.replaceChildren('This tour snapshot is out of date. Run ', element('code', '', 'apollo --tour'), ' on the server to refresh it.');
-        message = notice.textContent;
+        message = 'This tour snapshot is out of date. Use the refresh button to check for new dates.';
       }
     } else {
-      status.textContent = scan?.day ? `Scanned ${formatDate(scan.day)}` : 'No scan recorded';
+      const lastScan = scan?.checked_at ? checkTime(scan.checked_at) : scan?.day && formatDate(scan.day);
+      status.textContent = lastScan ? `Scanned ${lastScan}` : 'No scan recorded';
       byId('insights').replaceChildren(...scanInsight(scan));
     }
   } else {
@@ -322,10 +337,24 @@ function render() {
   }
   if (state.error && state.data) {
     message = 'Could not reload. Showing the last available data.';
-    notice.textContent = message;
   }
+  notice.textContent = message;
   notice.hidden = !message;
+  renderRefresh();
   renderResults();
+}
+
+function renderRefresh() {
+  const copy = refreshViews[state.view];
+  const status = state.refresh[state.view];
+  const button = byId('reload');
+  button.disabled = state.loading || status === 'running';
+  button.title = copy.label;
+  button.setAttribute('aria-label', copy.label);
+  const notice = byId('refresh-status');
+  const message = status === 'unconfirmed' ? 'Could not confirm the refresh status. Try again shortly.' : copy[status] ?? '';
+  notice.hidden = !message;
+  if (notice.textContent !== message) notice.textContent = message;
 }
 
 function readView() {
@@ -343,27 +372,82 @@ function locationHashView() {
   return window.location.hash === '#tours' ? 'tours' : 'upcoming';
 }
 
+async function requestJSON(url, options = {}) {
+  const response = await fetch(url, {
+    ...options, cache: 'no-store', headers: { Accept: 'application/json', ...options.headers },
+  });
+  if (!response.ok) throw new Error('Apollo request failed');
+  return response.json();
+}
+
 async function load() {
+  const version = ++loadVersion;
   state.loading = true;
   state.error = false;
   render();
   try {
-    const response = await fetch('./api/dashboard', { headers: { Accept: 'application/json' }, cache: 'no-store' });
-    if (!response.ok) throw new Error('Calendar request failed');
-    const data = await response.json();
+    const data = await requestJSON('./api/dashboard');
     if (!Array.isArray(data.concerts) || !Array.isArray(data.tours?.artists)) throw new Error('Invalid calendar data');
-    state.data = data;
+    if (version === loadVersion) state.data = data;
   } catch {
-    state.error = true;
+    if (version === loadVersion) state.error = true;
   } finally {
-    state.loading = false;
-    render();
+    if (version === loadVersion) {
+      state.loading = false;
+      render();
+    }
+  }
+}
+
+async function watchRefresh(view, url) {
+  try {
+    let status;
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      ({ status } = await requestJSON(url));
+    } while (status === 'running');
+    if (status === 'completed' || status === 'partial') await load();
+    state.refresh[view] = status === 'idle' ? 'failed' : status;
+  } catch {
+    state.refresh[view] = 'unconfirmed';
+  }
+  renderRefresh();
+}
+
+async function startRefresh() {
+  const view = state.view;
+  if (state.refresh[view] === 'running') return;
+  const url = `./api/refresh/${refreshViews[view].kind}`;
+  state.refresh[view] = 'running';
+  renderRefresh();
+  try {
+    await requestJSON(url, { method: 'POST', headers: { 'X-Apollo-Refresh': '1' } });
+  } catch {
+    state.refresh[view] = 'unconfirmed';
+    renderRefresh();
+    return;
+  }
+  await watchRefresh(view, url);
+}
+
+async function restoreRefresh(view) {
+  const url = `./api/refresh/${refreshViews[view].kind}`;
+  try {
+    const { status } = await requestJSON(url);
+    if (status === 'running' && !state.refresh[view]) {
+      state.refresh[view] = 'running';
+      renderRefresh();
+      await watchRefresh(view, url);
+    }
+  } catch {
+    // The calendar can still load when refresh status is unavailable.
   }
 }
 
 byId('query').addEventListener('input', renderResults);
 byId('country').addEventListener('change', renderResults);
-byId('reload').addEventListener('click', load);
+byId('reload').addEventListener('click', startRefresh);
 window.addEventListener('hashchange', readView);
 state.view = locationHashView();
 load();
+for (const view of Object.keys(refreshViews)) restoreRefresh(view);

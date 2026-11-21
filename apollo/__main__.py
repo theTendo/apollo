@@ -142,6 +142,7 @@ def scan(config: dict, db, today: date) -> int:
             _LOG.info("%s returned %d listings.", source.name, len(source.events))
     matches = match_events(artists, events, today, until)
     stats = {
+        "checked_at": datetime.now(ZoneInfo("Europe/Madrid")).isoformat(),
         "successful_sources": len(sources) - failed,
         "failed_sources": failed,
         "tracked_artists": len(artists),
@@ -245,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "web":
             if not 1 <= args.port <= 65535:
                 parser.error("--port must be between 1 and 65535.")
-            serve(path, tour_snapshot, args.port)
+            serve(path, tour_snapshot, args.port, args.config)
             return 0
         operation = args.command if args.command in {"send", "tour"} else "scan"
         now = datetime.now(ZoneInfo("Europe/Madrid"))

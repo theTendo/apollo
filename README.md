@@ -45,7 +45,9 @@ bin/apollo --config config.toml send --dry-run
 
 ### Web dashboard
 
-Run `apollo web` and open [the dashboard](http://127.0.0.1:8787) in a browser on the same machine. Use `apollo web --port 8790` if 8787 is already in use. The dashboard reads the saved concert list and shows which concert sources responded to the last scan. The Tours tab displays upcoming dates by artist from the latest `apollo --tour` report. Use `apollo --tour` to create the first snapshot or `apollo --tour --refresh` to update it on demand, then reload the dashboard.
+Run `apollo web` and open [the dashboard](http://127.0.0.1:8787) in a browser on the same machine. Use `apollo web --port 8790` if 8787 is already in use. The dashboard opens with the saved concert list and worldwide tour dates.
+
+Click the refresh button on **Upcoming** to scan concert sources and queue any new matches for the scheduled email. On **Worldwide tours**, the same button checks artist calendars around the world. The dashboard shows progress and loads the results when the lookup finishes. A tour refresh can take several minutes.
 
 On the server, install the bundled user unit with `install -m 644 deploy/systemd/apollo-web.service ~/.config/systemd/user/`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now apollo-web.service`. The dashboard listens on loopback. From another device, open a tunnel using the same SSH destination you use to administer the server:
 
@@ -53,7 +55,7 @@ On the server, install the bundled user unit with `install -m 644 deploy/systemd
 ssh -N -L 8787:127.0.0.1:8787 tendo@urtzi.es
 ```
 
-Keep that session open and visit [the dashboard](http://127.0.0.1:8787) on your device. The web process only reads the SQLite database and the private tour snapshot next to it. These files stay in the existing state directory.
+Keep that session open and visit [the dashboard](http://127.0.0.1:8787) on your device. The web process reads the SQLite database and the private tour snapshot, and launches the Apollo CLI for requested refreshes. These files stay in the existing state directory.
 
 ### Worldwide tour status
 

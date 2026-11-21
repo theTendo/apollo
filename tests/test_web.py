@@ -7,12 +7,13 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from apollo.matching import TrackedArtist
 from apollo.sources import Event, SourceArtist
 from apollo.state import mark_delivered, open_state, pending_concerts, save_scan, set_setting, upcoming_concerts
-from apollo.web import dashboard_data, make_handler, read_dashboard, write_tour_snapshot
+from apollo.web import RefreshJobs, dashboard_data, make_handler, read_dashboard, write_tour_snapshot
 
 
 class MemorySocket:
@@ -131,9 +132,9 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(tours["artists"], [{"artist": "Example Artist", "profile_url": "https://example.org/artist",
                                             "dates": [event]}])
 
-    def request(self, path, host="localhost:8765", method="GET"):
-        socket = MemorySocket(f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
-        handler = make_handler(self.state, self.tour_report)
+    def request(self, path, host="localhost:8765", method="GET", *, jobs=None, headers=""):
+        socket = MemorySocket(f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n")
+        handler = make_handler(self.state, self.tour_report, jobs)
         server = SimpleNamespace(server_address=("127.0.0.1", 8765), server_port=8765)
         handler(socket, ("127.0.0.1", 58000), server)
         headers, _, body = bytes(socket.response).partition(b"\r\n\r\n")
@@ -151,3 +152,55 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(self.request("/state/apollo.sqlite3")[0], 404)
         self.assertGreaterEqual(self.request("/api/dashboard", host="example.org:8765")[0], 400)
         self.assertGreaterEqual(self.request("/api/dashboard", method="POST")[0], 400)
+
+    def test_refresh_requires_a_same_origin_post_and_coalesces_running_jobs(self):
+        jobs = RefreshJobs(self.root / "config.toml", self.state, self.tour_report)
+        route = "/api/refresh/scan"
+        marker = "X-Apollo-Refresh: 1\r\n"
+        with patch("apollo.web.Thread") as thread:
+            self.assertEqual(json.loads(self.request(route, jobs=jobs)[2]), {"status": "idle"})
+            self.assertEqual(self.request(route, method="POST", jobs=jobs)[0], 403)
+            self.assertEqual(self.request(route, method="POST", jobs=jobs,
+                                          headers=marker + "Sec-Fetch-Site: same-site\r\n")[0], 403)
+            self.assertEqual(self.request(route, host="evil.example", method="POST", jobs=jobs, headers=marker)[0], 400)
+            self.assertEqual(self.request("/api/refresh/send", method="POST", jobs=jobs, headers=marker)[0], 404)
+            thread.assert_not_called()
+
+            for _ in range(2):
+                status, _, body = self.request(route, method="POST", jobs=jobs, headers=marker)
+                self.assertEqual(status, 202)
+                self.assertEqual(json.loads(body), {"status": "running"})
+            thread.assert_called_once_with(target=jobs._run, args=("scan",), daemon=True)
+            thread.return_value.start.assert_called_once()
+            self.assertEqual(json.loads(self.request(route, jobs=jobs)[2]), {"status": "running"})
+
+            self.assertEqual(self.request("/api/refresh/tour", method="POST", jobs=jobs, headers=marker)[0], 202)
+            self.assertEqual(thread.call_args.kwargs["args"], ("tour",))
+
+    def test_refresh_distinguishes_partial_results_from_an_unsuccessful_command(self):
+        config = self.root / "config.toml"
+        jobs = RefreshJobs(config, self.state, self.tour_report)
+        checked_at = self.now.isoformat()
+
+        def save_partial_scan(*args, **kwargs):
+            with open_state(self.state) as db, db:
+                set_setting(db, "latest_scan", {
+                    "day": self.today.isoformat(), "checked_at": checked_at,
+                    "successful_sources": 1, "failed_sources": 1,
+                })
+            return SimpleNamespace(returncode=1)
+
+        with patch("apollo.web.subprocess.run", side_effect=save_partial_scan) as run:
+            jobs._run("scan")
+            self.assertEqual(jobs.status("scan"), "partial")
+            self.assertEqual(run.call_args.args[0][1:], ("--config", str(config), "scan"))
+        self.assertEqual(read_dashboard(self.state, self.tour_report)["scan"]["checked_at"], checked_at)
+
+        with patch("apollo.web.subprocess.run", return_value=SimpleNamespace(returncode=1)):
+            jobs._run("scan")
+            self.assertEqual(jobs.status("scan"), "failed")
+
+        with patch("apollo.web.subprocess.run", return_value=SimpleNamespace(returncode=0)) as run:
+            jobs._run("tour")
+            self.assertEqual(jobs.status("tour"), "completed")
+            self.assertEqual(run.call_args.args[0][1:], ("--config", str(config), "tour", "--refresh"))

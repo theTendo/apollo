@@ -5,11 +5,13 @@ import logging
 import os
 import re
 import sqlite3
+import subprocess
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import Lock, Thread
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -28,6 +30,8 @@ _STATIC_ROUTES = {
 _LOCAL_HOST = re.compile(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", re.IGNORECASE)
 _CONCERT_FIELDS = ("artist", "title", "city", "venue", "date", "ends_on")
 _TOUR_FIELDS = ("date", "ends_on", "city", "country", "venue", "url")
+_REFRESH_COMMANDS = {"scan": ("scan",), "tour": ("tour", "--refresh")}
+_REFRESH_ROUTES = {f"/api/refresh/{kind}": kind for kind in _REFRESH_COMMANDS}
 
 
 def _web_url(value: object) -> bool:
@@ -132,7 +136,7 @@ def dashboard_data(db, today: date, tour_report_path: Path, now: datetime) -> di
             })
         record = get_setting(db, "latest_scan")
         if record:
-            scan = {key: record.get(key) for key in ("day", "successful_sources", "failed_sources")}
+            scan = {key: record.get(key) for key in ("day", "checked_at", "successful_sources", "failed_sources")}
             scan["sources"] = [
                 {key: row.get(key) for key in ("name", "listings", "error")}
                 for row in record.get("sources", [])
@@ -152,7 +156,60 @@ def read_dashboard(state_path: Path, tour_report_path: Path) -> dict:
         return dashboard_data(db if schema else None, now.date(), tour_report_path, now)
 
 
-def make_handler(state_path: Path, tour_report_path: Path):
+class RefreshJobs:
+    """Keep one web refresh per operation and let the CLI handle process locks."""
+
+    def __init__(self, config_path: Path, state_path: Path, tour_report_path: Path):
+        launcher = Path(__file__).resolve().parent.parent / "bin" / "apollo"
+        self.command = (str(launcher), "--config", str(config_path.resolve()))
+        self.state_path = state_path
+        self.tour_report_path = tour_report_path
+        self._lock = Lock()
+        self._statuses: dict[str, str] = {}
+
+    def status(self, kind: str) -> str:
+        with self._lock:
+            return self._statuses.get(kind, "idle")
+
+    def start(self, kind: str) -> str:
+        with self._lock:
+            if self._statuses.get(kind) != "running":
+                self._statuses[kind] = "running"
+                Thread(target=self._run, args=(kind,), daemon=True).start()
+        return "running"
+
+    def _result_stamp(self, kind: str):
+        try:
+            if kind == "tour":
+                return self.tour_report_path.stat().st_mtime_ns
+            with closing(sqlite3.connect(self.state_path.resolve().as_uri() + "?mode=ro",
+                                         uri=True, timeout=5)) as db:
+                db.row_factory = sqlite3.Row
+                return (get_setting(db, "latest_scan") or {}).get("checked_at")
+        except (OSError, sqlite3.Error, ValueError):
+            return None
+
+    def _run(self, kind: str) -> None:
+        status = "failed"
+        try:
+            before = self._result_stamp(kind)
+            result = subprocess.run(self.command + _REFRESH_COMMANDS[kind], stdout=subprocess.DEVNULL,
+                                    timeout=3600)
+            if result.returncode == 0:
+                status = "completed"
+            elif result.returncode == 1:
+                # A refresh can save useful results even if a provider fails.
+                after = self._result_stamp(kind)
+                if after is not None and after != before:
+                    status = "partial"
+        except (OSError, subprocess.TimeoutExpired):
+            _LOG.exception("Could not run the dashboard %s refresh.", kind)
+        finally:
+            with self._lock:
+                self._statuses[kind] = status
+
+
+def make_handler(state_path: Path, tour_report_path: Path, jobs: RefreshJobs | None = None):
     class DashboardHandler(BaseHTTPRequestHandler):
         server_version = "Apollo"
         sys_version = ""
@@ -171,12 +228,24 @@ def make_handler(state_path: Path, tour_report_path: Path):
             if self.command != "HEAD":
                 self.wfile.write(content)
 
-        def do_GET(self):
+        def _check_host(self) -> bool:
             hosts = self.headers.get_all("Host", [])
-            if len(hosts) != 1 or not _LOCAL_HOST.fullmatch(hosts[0]):
-                self._respond(400, "text/plain; charset=utf-8", b"Use a localhost URL.")
+            if len(hosts) == 1 and _LOCAL_HOST.fullmatch(hosts[0]):
+                return True
+            self._respond(400, "text/plain; charset=utf-8", b"Use a localhost URL.")
+            return False
+
+        def _json(self, status: int, payload: dict):
+            self._respond(status, "application/json; charset=utf-8",
+                          json.dumps(payload, ensure_ascii=False).encode())
+
+        def do_GET(self):
+            if not self._check_host():
                 return
             route = self.path.partition("?")[0]
+            if jobs is not None and route in _REFRESH_ROUTES:
+                self._json(200, {"status": jobs.status(_REFRESH_ROUTES[route])})
+                return
             if route == "/api/dashboard":
                 try:
                     payload = read_dashboard(state_path, tour_report_path)
@@ -184,8 +253,7 @@ def make_handler(state_path: Path, tour_report_path: Path):
                     _LOG.exception("Could not read dashboard data.")
                     self._respond(503, "application/json", b'{"error":"Dashboard data is temporarily unavailable."}')
                     return
-                self._respond(200, "application/json; charset=utf-8",
-                              json.dumps(payload, ensure_ascii=False).encode())
+                self._json(200, payload)
                 return
             if route in _STATIC_ROUTES:
                 filename, content_type = _STATIC_ROUTES[route]
@@ -200,11 +268,26 @@ def make_handler(state_path: Path, tour_report_path: Path):
 
         do_HEAD = do_GET
 
+        def do_POST(self):
+            if not self._check_host():
+                return
+            if jobs is None or self.path not in _REFRESH_ROUTES:
+                self._json(404, {"error": "Not found."})
+                return
+            # Other browser origins cannot send this header without a CORS preflight.
+            if (self.headers.get("X-Apollo-Refresh") != "1"
+                    or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+                self._json(403, {"error": "Refresh requires a same-origin request."})
+                return
+            self._json(202, {"status": jobs.start(_REFRESH_ROUTES[self.path])})
+
     return DashboardHandler
 
 
-def serve(state_path: Path, tour_report_path: Path, port: int) -> None:
-    with ThreadingHTTPServer(("127.0.0.1", port), make_handler(state_path, tour_report_path)) as server:
+def serve(state_path: Path, tour_report_path: Path, port: int, config_path: Path) -> None:
+    jobs = RefreshJobs(config_path, state_path, tour_report_path)
+    handler = make_handler(state_path, tour_report_path, jobs)
+    with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         _LOG.info("Apollo dashboard listening on http://127.0.0.1:%d", server.server_port)
         try:
             server.serve_forever()
