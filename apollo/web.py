@@ -16,7 +16,9 @@ from threading import Lock, Thread
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from .artist_inventory import artist_catalog, set_artist_country
 from .config import load_config
+from .origin import _COUNTRY_CODES
 from .sources import source_jobs
 from .state import (
     get_setting, ignored_concert_ids, open_state, set_concert_ignored,
@@ -43,10 +45,11 @@ _STATIC_ROUTES = {
 _LOCAL_HOST = re.compile(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", re.IGNORECASE)
 _CONCERT_FIELDS = ("artist", "title", "city", "venue", "date", "ends_on")
 _TOUR_FIELDS = ("date", "ends_on", "city", "country", "venue", "url")
-_REFRESH_COMMANDS = {"scan": ("scan",), "tour": ("tour", "--refresh")}
+_REFRESH_COMMANDS = {"scan": ("scan",), "tour": ("tour", "--refresh"), "artists": ("artists", "--inventory")}
 _REFRESH_ROUTES = {f"/api/refresh/{kind}": kind for kind in _REFRESH_COMMANDS}
 _SOURCE_ROUTE = "/api/sources/"
 _CONCERT_IGNORE_ROUTE = re.compile(r"/api/concerts/([1-9][0-9]{0,18})/ignore")
+_ARTIST_COUNTRY_ROUTE = re.compile(r"/api/artists/([0-9]{1,20})/country")
 
 
 def _web_url(value: object) -> bool:
@@ -182,7 +185,7 @@ def dashboard_data(db, today: date, tour_report_path: Path, now: datetime, sourc
     if source_settings is not None:
         status = _source_status(db, today, source_settings, scan["sources"] if scan else [])
     return {"today": today.isoformat(), "concerts": concerts, "scan": scan, "sources": status,
-            "tours": _read_tours(tour_report_path, today, now)}
+            "tours": _read_tours(tour_report_path, today, now), "catalog": artist_catalog(db, today)}
 
 
 def read_dashboard(state_path: Path, tour_report_path: Path, source_settings: dict | None = None) -> dict:
@@ -225,7 +228,8 @@ class RefreshJobs:
             with closing(sqlite3.connect(self.state_path.resolve().as_uri() + "?mode=ro",
                                          uri=True, timeout=5)) as db:
                 db.row_factory = sqlite3.Row
-                return (get_setting(db, "latest_scan") or {}).get("checked_at")
+                key = "artist_inventory" if kind == "artists" else "latest_scan"
+                return (get_setting(db, key) or {}).get("checked_at")
         except (OSError, sqlite3.Error, ValueError):
             return None
 
@@ -311,6 +315,26 @@ def make_handler(
 
         do_HEAD = do_GET
 
+        def _update_artist_country(self, artist_id: str):
+            selection = self.headers.get("X-Apollo-Artist-Country")
+            if selection is None or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+                self._json(403, {"error": "Artist updates require a same-origin request."})
+                return
+            if selection not in _COUNTRY_CODES and selection not in {"auto", "none"}:
+                self._json(400, {"error": "Select a valid country."})
+                return
+            try:
+                with open_state(state_path) as db:
+                    saved = set_artist_country(db, artist_id, selection)
+            except (OSError, sqlite3.Error, ValueError):
+                _LOG.exception("Could not save the artist origin.")
+                self._json(503, {"error": "Could not save the country."})
+                return
+            if not saved:
+                self._json(404, {"error": "Artist not found in the Ampache inventory."})
+                return
+            self._json(200, {"id": artist_id, "selection": selection})
+
         def _update_concert_ignore(self, concert_id: int):
             value = self.headers.get("X-Apollo-Concert-Ignored")
             if (value not in {"true", "false"}
@@ -354,6 +378,10 @@ def make_handler(
 
         def do_POST(self):
             if not self._check_host():
+                return
+            artist = _ARTIST_COUNTRY_ROUTE.fullmatch(self.path)
+            if artist:
+                self._update_artist_country(artist[1])
                 return
             concert = _CONCERT_IGNORE_ROUTE.fullmatch(self.path)
             if concert and int(concert[1]) < 2**63:

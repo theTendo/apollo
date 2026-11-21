@@ -6,6 +6,7 @@ const byId = (id) => document.getElementById(id);
 const views = {
   upcoming: {
     icon: 'calendar', label: 'Concert calendar', title: 'On the calendar',
+    documentTitle: 'Concerts',
     description: 'Upcoming shows in Spain from the artists you follow on Ampache.',
     heading: 'Upcoming concerts', search: 'Find artist, venue or city',
     artwork: {
@@ -15,6 +16,7 @@ const views = {
   },
   tours: {
     icon: 'world', label: 'Worldwide tours', title: 'World tour dates',
+    documentTitle: 'Worldwide tours',
     description: 'See where your artists are playing next, wherever the tour takes them.',
     heading: 'Artists with live dates', search: 'Find an artist',
     artwork: {
@@ -40,6 +42,14 @@ const refreshViews = {
     completed: 'Worldwide tour dates updated.',
     partial: 'Tour refresh finished. Some artists could not be checked.',
     failed: 'The tour refresh could not finish. Try again shortly.',
+  },
+  artists: {
+    kind: 'artists',
+    label: 'Refresh the Ampache artist catalog',
+    running: 'Reading the Ampache artist catalog…',
+    completed: 'Artist catalog updated.',
+    partial: 'Artist catalog updated. Some information may be unavailable.',
+    failed: 'Could not refresh the artist catalog. Try again shortly.',
   },
 };
 const dateFormatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
@@ -410,7 +420,118 @@ function renderResults() {
   }
 }
 
+function renderArtistCatalog() {
+  const catalog = state.data?.catalog;
+  const available = Boolean(catalog?.checked_at);
+  const allArtists = catalog?.artists ?? [];
+  const query = normalized(byId('artist-query').value);
+  const rows = allArtists.filter((artist) => normalized(artist.name).includes(query))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  byId('artist-search').hidden = !allArtists.length;
+  byId('artist-legend').hidden = !allArtists.length;
+  byId('artist-count').hidden = !available;
+  byId('artist-count').textContent = rows.length;
+  byId('artist-table').hidden = !rows.length;
+  const notice = byId('artist-notice');
+  let message = '';
+  if (!available) {
+    message = state.loading ? 'Loading artist catalog…' : 'Use the refresh button to load the Ampache catalog.';
+  } else if (state.error) {
+    message = 'Could not reload. Showing the last available catalog.';
+  } else if (!rows.length) {
+    message = query ? 'No artists match the search.' : 'The Ampache catalog is empty.';
+  }
+  notice.textContent = message;
+  notice.hidden = !message;
+  byId('artist-rows').replaceChildren(...rows.map(artistRow));
+}
+
+function artistRow(artist) {
+  const row = element('tr');
+  const name = element('td', 'catalog-artist-name', artist.name);
+  const country = element('td');
+  const label = artist.country ? countryName(artist.country) : 'No country assigned';
+  const edit = element('button', artist.country ? 'artist-country' : 'artist-country artist-country-empty');
+  edit.type = 'button';
+  edit.id = `artist-origin-${artist.id}`;
+  edit.setAttribute('aria-label', `Edit country for ${artist.name}. ${label}`);
+  edit.append(element('span', '', label), icon('chevron'));
+  edit.addEventListener('click', () => editArtistCountry(artist));
+  country.append(edit);
+  const tour = element('td');
+  const active = artist.tour === 'dates';
+  const status = { dates: 'Upcoming dates', no_dates: 'No upcoming dates found', unconfirmed: 'Tour not confirmed' }[artist.tour];
+  const dot = element('span', active ? 'tour-dot tour-dot-active' : 'tour-dot');
+  dot.setAttribute('role', 'img');
+  dot.setAttribute('aria-label', status);
+  dot.title = artist.tour_checked_at ? `${status} · ${checkTime(artist.tour_checked_at)}` : status;
+  tour.append(dot);
+  row.append(name, country, tour);
+  return row;
+}
+
+function editArtistCountry(artist) {
+  const dialog = byId('country-dialog');
+  const picker = byId('artist-country-select');
+  const countries = state.data.catalog.countries.map((code) => [code, countryName(code)]);
+  countries.sort((a, b) => a[1].localeCompare(b[1]));
+  const original = artist.catalog_country ? countryName(artist.catalog_country) : 'No country assigned';
+  picker.replaceChildren(
+    new Option(`Use catalog country (${original})`, 'auto'),
+    new Option('No country assigned', 'none'),
+    ...countries.map(([code, label]) => new Option(label, code)),
+  );
+  picker.value = artist.country_corrected ? artist.country ?? 'none' : 'auto';
+  dialog.dataset.artistId = artist.id;
+  byId('country-dialog-artist').textContent = artist.name;
+  byId('country-dialog-error').hidden = true;
+  dialog.showModal();
+  picker.focus();
+}
+
+async function saveArtistCountry(event) {
+  event.preventDefault();
+  const dialog = byId('country-dialog');
+  const save = byId('country-save');
+  const cancel = byId('country-cancel');
+  const picker = byId('artist-country-select');
+  const error = byId('country-dialog-error');
+  if (save.disabled) return;
+  const id = dialog.dataset.artistId;
+  save.disabled = cancel.disabled = picker.disabled = true;
+  error.hidden = true;
+  try {
+    await requestJSON(`./api/artists/${encodeURIComponent(id)}/country`, {
+      method: 'POST', headers: { 'X-Apollo-Artist-Country': picker.value },
+    });
+    dialog.close();
+    await load();
+    byId(`artist-origin-${id}`)?.focus();
+  } catch {
+    error.textContent = 'Could not save the country. Try again.';
+    error.hidden = false;
+  } finally {
+    save.disabled = cancel.disabled = picker.disabled = false;
+  }
+}
+
 function render() {
+  const catalogView = state.view === 'artists';
+  byId('artist-catalog').hidden = !catalogView;
+  byId('calendar-hero').hidden = byId('calendar-dashboard').hidden = catalogView;
+  for (const link of document.querySelectorAll('[data-view]')) {
+    if (link.dataset.view === state.view) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  if (catalogView) {
+    document.title = 'Apollo · Artists';
+    const stamp = state.data?.catalog.checked_at;
+    byId('masthead-data').textContent = stamp ? `Synced ${checkTime(stamp)}` : 'Ampache artist catalog';
+    renderTourMap(null);
+    renderArtistCatalog();
+    renderRefresh();
+    return;
+  }
   const view = views[state.view];
   byId('hero-label').textContent = view.label;
   byId('hero-icon').setAttribute('href', `#icon-${view.icon}`);
@@ -425,11 +546,7 @@ function render() {
   byId('listing-title').textContent = view.heading;
   byId('search-label').textContent = view.search;
   byId('query').placeholder = view.search;
-  document.title = state.view === 'tours' ? 'Apollo · Worldwide tours' : 'Apollo · Concerts';
-  for (const link of document.querySelectorAll('[data-view]')) {
-    if (link.dataset.view === state.view) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  }
+  document.title = `Apollo · ${view.documentTitle}`;
   const notice = byId('notice');
   const status = byId('masthead-data');
   let message = '';
@@ -486,7 +603,8 @@ function readView() {
 }
 
 function locationHashView() {
-  return window.location.hash === '#tours' ? 'tours' : 'upcoming';
+  const view = window.location.hash.slice(1);
+  return Object.hasOwn(refreshViews, view) ? view : 'upcoming';
 }
 
 async function requestJSON(url, options = {}) {
@@ -504,7 +622,9 @@ async function load() {
   render();
   try {
     const data = await requestJSON('./api/dashboard');
-    if (!Array.isArray(data.concerts) || !Array.isArray(data.tours?.artists) || !Array.isArray(data.sources)) {
+    if (!Array.isArray(data.concerts) || !Array.isArray(data.tours?.artists)
+        || !Array.isArray(data.sources) || !Array.isArray(data.catalog?.artists)
+        || !Array.isArray(data.catalog?.countries)) {
       throw new Error('Invalid calendar data');
     }
     if (version === loadVersion) state.data = data;
@@ -569,6 +689,12 @@ async function restoreRefresh(view) {
 }
 
 byId('query').addEventListener('input', renderResults);
+byId('artist-query').addEventListener('input', renderArtistCatalog);
+byId('artist-country-form').addEventListener('submit', saveArtistCountry);
+byId('country-cancel').addEventListener('click', () => byId('country-dialog').close());
+byId('country-dialog').addEventListener('cancel', (event) => {
+  if (byId('country-save').disabled) event.preventDefault();
+});
 byId('country').addEventListener('change', renderResults);
 byId('reload').addEventListener('click', startRefresh);
 window.addEventListener('hashchange', readView);

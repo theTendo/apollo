@@ -47,9 +47,10 @@
         <svg class="brand-icon" aria-hidden="true"><use href="#icon-apollo"></use></svg>
         <span>Apollo</span>
       </a>
-      <nav class="nav" aria-label="Concert views">
+      <nav class="nav" aria-label="Apollo views">
         <a href="#upcoming" data-view="upcoming" aria-current="page">Upcoming</a>
         <a href="#tours" data-view="tours">Worldwide tours</a>
+        <a href="#artists" data-view="artists">Artists</a>
       </nav>
       <div class="masthead-status">
         <span id="masthead-data">Loading calendar</span>
@@ -62,7 +63,42 @@
 
   <main id="content" class="wrap main" tabindex="-1">
     <div class="notice" id="refresh-status" role="status" hidden></div>
-    <section class="hero" aria-labelledby="page-title">
+    <section id="artist-catalog" aria-labelledby="artist-heading" hidden>
+      <div class="artist-toolbar">
+        <div class="listing-title">
+          <h1 id="artist-heading">Artists</h1>
+          <span class="count" id="artist-count" hidden></span>
+        </div>
+        <label class="search" id="artist-search" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg>
+          <span class="sr-only">Find an artist</span>
+          <input id="artist-query" type="search" placeholder="Find an artist">
+        </label>
+      </div>
+      <div class="artist-legend" id="artist-legend" hidden>
+        <span><i class="tour-dot tour-dot-active" aria-hidden="true"></i> Upcoming dates</span>
+        <span><i class="tour-dot" aria-hidden="true"></i> No confirmed dates</span>
+      </div>
+      <p class="notice" id="artist-notice" role="status" hidden></p>
+      <table class="artist-table" id="artist-table" hidden>
+        <thead><tr><th scope="col">Artist</th><th scope="col">Country of origin</th><th scope="col">Tour</th></tr></thead>
+        <tbody id="artist-rows"></tbody>
+      </table>
+      <dialog class="country-dialog" id="country-dialog" aria-labelledby="country-dialog-title">
+        <form id="artist-country-form">
+          <h2 id="country-dialog-title">Country of origin</h2>
+          <p id="country-dialog-artist"></p>
+          <label for="artist-country-select" class="sr-only">Country of origin</label>
+          <select id="artist-country-select"></select>
+          <p class="notice" id="country-dialog-error" role="status" hidden></p>
+          <div class="country-dialog-actions">
+            <button type="button" class="action" id="country-cancel">Cancel</button>
+            <button type="submit" class="action" id="country-save">Save</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+    <section class="hero" id="calendar-hero" aria-labelledby="page-title">
       <div class="hero-inner">
         <div class="hero-label">
           <svg class="icon" aria-hidden="true"><use id="hero-icon" href="#icon-calendar"></use></svg>
@@ -82,7 +118,7 @@
       </figure>
     </section>
 
-    <div class="dashboard">
+    <div class="dashboard" id="calendar-dashboard">
       <section class="listing" aria-labelledby="listing-title">
         <div class="listing-heading">
           <div class="listing-title">

@@ -13,6 +13,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .ampache import AmpacheClient, AmpacheError, DockerAmpacheClient
+from .artist_inventory import apply_country, country_overrides, save_inventory
 from .config import ConfigError, environment, load_config, setting_int, setting_text
 from .mail import prepare_notification, send_notification
 from .matching import TrackedArtist, match_events
@@ -58,10 +59,12 @@ def refresh_artists(config: dict, db, today: date, *, inventory: bool = False):
     ):
         raise ConfigError("ampache.exclude_name_prefixes must be a list of nonempty strings.")
     rows = []
-    tracked = []
     errors = 0
     missing_contact = False
-    for artist in ampache_client(config["ampache"]).artists():
+    artists = ampache_client(config["ampache"]).artists()
+    checked_at = datetime.now(ZoneInfo("UTC"))
+    corrections = country_overrides(db)
+    for artist in artists:
         override = config["artists"].get(artist.id, {})
         if prefixes and artist.name.startswith(tuple(prefixes)) and not override:
             override = {"exclude": True}
@@ -74,13 +77,14 @@ def refresh_artists(config: dict, db, today: date, *, inventory: bool = False):
             cache_age = cache_days
         elif cached and cached[0].status == "lookup_error":
             cache_age = 0
-        if cached and (inventory or (today - cached[1]).days < cache_age):
+        corrected = artist.id in corrections
+        if cached and (inventory or corrected or (today - cached[1]).days < cache_age):
             origin = cached[0]
-        elif (inventory or not contact.strip()) and not (
+        elif (inventory or corrected or not contact.strip()) and not (
             "country" in override or override.get("exclude") is True
         ):
             origin = cached[0] if cached else Origin(None, artist.mbid, "pending_lookup")
-            if not inventory:
+            if not inventory and not corrected:
                 errors += 1
                 missing_contact = True
         else:
@@ -109,10 +113,12 @@ def refresh_artists(config: dict, db, today: date, *, inventory: bool = False):
             "matches_genre": artist.matches_genre,
             "aliases": origin.aliases,
         })
-        if origin.country and origin.status == "verified":
-            tracked.append(TrackedArtist(
-                SourceArtist(artist.id, artist.name, origin.aliases, origin.mbid), origin.country
-            ))
+    save_inventory(db, rows, checked_at)
+    rows = [apply_country(row, corrections) for row in rows]
+    tracked = [
+        TrackedArtist(SourceArtist(row["ampache_id"], row["name"], row["aliases"], row["musicbrainz_id"]), row["country"])
+        for row in rows if row["country"] and row["status"] == "verified"
+    ]
     if missing_contact:
         _LOG.warning(
             "Set %s to look up artist identities and countries on MusicBrainz.",

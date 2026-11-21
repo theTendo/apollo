@@ -251,6 +251,14 @@ class SongkickClient:
             return {"status": "unavailable", "profile_url": url, "dates": [], "error": str(exc)}
 
 
+def tour_identity(row: dict) -> str:
+    return row.get("musicbrainz_id") or f"{normalized(row['name'])}:{row.get('country')}"
+
+
+def tour_cache_key(identity: str) -> str:
+    return "tour_lookup:" + hashlib.sha256(identity.encode()).hexdigest()
+
+
 def _artists(rows: list[dict], settings: dict) -> tuple[list[dict], list[dict]]:
     overrides = settings.get("songkick_ids", {})
     if not isinstance(overrides, dict) or any(
@@ -264,7 +272,7 @@ def _artists(rows: list[dict], settings: dict) -> tuple[list[dict], list[dict]]:
         if row["status"] not in {"verified", "unknown_country"}:
             skipped.append({"artist": row["name"], "status": "unverified", "error": "Artist identity needs verification"})
             continue
-        identity = row.get("musicbrainz_id") or f"{normalized(row['name'])}:{row.get('country')}"
+        identity = tour_identity(row)
         artist = grouped.setdefault(identity, {
             "identity": identity, "name": row["name"], "mbid": row.get("musicbrainz_id"),
             "aliases": [], "ampache_ids": [], "country": row.get("country"), "songkick_id": None,
@@ -288,9 +296,11 @@ def collect_tours(rows: list[dict], settings: dict, db, now: datetime, *, refres
     artists, skipped = _artists(rows, settings)
     today, until = now.date(), now.date() + timedelta(days=horizon)
     client, results = SongkickClient(contact, interval), []
+    artist_keys = {}
     for index, artist in enumerate(artists, start=1):
         signature = hashlib.sha256(json.dumps(["v1", artist, horizon], sort_keys=True).encode()).hexdigest()
-        key = "tour_lookup:" + hashlib.sha256(artist["identity"].encode()).hexdigest()
+        key = tour_cache_key(artist["identity"])
+        artist_keys.update(dict.fromkeys(artist["ampache_ids"], key))
         cached = get_setting(db, key)
         if not isinstance(cached, dict) or cached.get("signature") != signature:
             cached = None
@@ -323,6 +333,8 @@ def collect_tours(rows: list[dict], settings: dict, db, now: datetime, *, refres
         result["stale"] = bool(result["dates"] and result["status"] == "unavailable")
         results.append({"artist": artist["name"], "ampache_ids": artist["ampache_ids"],
                         "country": artist["country"], **result})
+    with db:
+        set_setting(db, "artist_tour_keys", artist_keys)
     return {"from": today.isoformat(), "until": until.isoformat(), "source": "Songkick",
             "cache_hours": cache_hours, "artists": results, "skipped": skipped}
 

@@ -10,10 +10,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+from apollo.artist_inventory import save_inventory
 from apollo.matching import TrackedArtist
 from apollo.sources import Event, SourceArtist
 from apollo.state import mark_delivered, open_state, pending_concerts, save_scan, set_setting, source_overrides, upcoming_concerts
 from apollo.tour_locations import event_location
+from apollo.tours import tour_cache_key
 from apollo.web import RefreshJobs, dashboard_data, make_handler, read_dashboard, write_tour_snapshot
 
 
@@ -206,6 +208,37 @@ class DashboardTests(unittest.TestCase):
         undo = "X-Apollo-Concert-Ignored: false\r\n"
         self.assertEqual(self.request(route, method="POST", headers=undo)[0], 200)
         self.assertEqual(json.loads(self.request("/api/dashboard")[2])["concerts"], before)
+
+    def test_artist_country_can_be_corrected_cleared_and_restored(self):
+        base = {"ampache_id": "7", "name": "Example Artist", "country": "ES", "status": "verified",
+                "musicbrainz_id": None}
+        other = {**base, "ampache_id": "8", "country": None, "status": "pending_lookup"}
+        today = datetime.now(ZoneInfo("Europe/Madrid")).date()
+        with open_state(self.state) as db:
+            save_inventory(db, [base, other], self.now)
+            with db:
+                set_setting(db, tour_cache_key("example artist:ES"), {
+                    "checked_at": self.now.isoformat(), "result": {
+                        "status": "dates", "dates": [{"date": (today + timedelta(days=1)).isoformat()}],
+                    },
+                })
+        route = "/api/artists/7/country"
+        self.assertEqual(self.request(route, method="POST")[0], 403)
+        self.assertEqual(self.request(route, method="POST", headers="X-Apollo-Artist-Country: XX\r\n")[0], 400)
+
+        def artists():
+            return json.loads(self.request("/api/dashboard")[2])["catalog"]["artists"]
+
+        self.assertEqual([(a["country"], a["tour"]) for a in artists()], [("ES", "dates"), (None, "unconfirmed")])
+        for selection, expected in (("GB", "GB"), ("none", None), ("auto", "ES")):
+            header = f"X-Apollo-Artist-Country: {selection}\r\n"
+            code, _, _ = self.request(route, method="POST", headers=header)
+            self.assertEqual(code, 200)
+            changed = artists()[0]
+            self.assertEqual(changed["country"], expected)
+            self.assertEqual(changed["catalog_country"], "ES")
+            self.assertEqual(changed["country_corrected"], selection != "auto")
+            self.assertEqual(changed["tour"], "dates")
 
     def test_sources_can_be_managed_individually_independent_of_last_scan(self):
         config = self.root / "config.toml"

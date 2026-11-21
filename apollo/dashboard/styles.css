@@ -105,6 +105,32 @@ button:disabled { cursor: wait; }
 .action { min-height: 2.55rem; padding: .35rem .8rem; color: var(--accent-dark); background: var(--surface); border: 1px solid #b59b8b; border-radius: .2rem; font-weight: 650; }
 .action:hover { background: #eee1d4; }
 
+.artist-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .7rem 1rem; }
+.artist-toolbar h1 { font: 700 clamp(2.5rem, 5vw, 4rem)/1 var(--serif); letter-spacing: -.035em; margin: 0; }
+.artist-toolbar .search { width: min(100%, 16rem); }
+.artist-legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; color: var(--muted); font-size: .85rem; margin-block: 1rem; }
+.artist-legend span { display: inline-flex; gap: .35rem; align-items: center; }
+.tour-dot { display: inline-block; width: .72rem; height: .72rem; flex: none; border-radius: 50%; background: #888d86; }
+.tour-dot-active { background: #31754e; }
+.artist-table { width: 100%; table-layout: fixed; border-collapse: collapse; border-top: 3px double var(--gold); }
+.artist-table th, .artist-table td { text-align: left; padding: .55rem .45rem; border-bottom: 1px solid var(--rule); }
+.artist-table th { color: var(--muted); font-size: .875rem; }
+.artist-table th:nth-child(2) { width: 41%; }
+.artist-table th:last-child { width: 3.75rem; }
+.artist-table td:last-child, .artist-table th:last-child { text-align: center; }
+.catalog-artist-name { font: 700 clamp(1.2rem, 2.8vw, 1.55rem)/1.15 var(--serif); overflow-wrap: anywhere; }
+.artist-country { display: inline-flex; align-items: center; gap: .35rem; max-width: 100%; min-height: 2rem; padding: .15rem .4rem; border: 1px solid transparent; background: none; color: var(--accent-dark); text-align: left; overflow-wrap: anywhere; }
+.artist-country:hover { background: var(--surface); border-color: var(--rule); }
+.artist-country-empty { color: var(--muted); }
+.country-dialog { width: min(28rem, calc(100% - 2rem)); border: 3px double var(--gold); background: var(--paper); color: var(--ink); padding: 1.3rem; }
+.country-dialog::backdrop { background: #202e2670; }
+.country-dialog h2 { font: 700 2rem/1 var(--serif); margin: 0; }
+#country-dialog-artist { margin: .4rem 0 .9rem; overflow-wrap: anywhere; }
+#artist-country-select { width: 100%; padding: .45rem; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+#country-dialog-error { margin: .75rem 0 0; }
+.country-dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+#artist-notice { margin-top: .75rem; }
+
 .tour-map-section { margin: 0 0 1.1rem; }
 .map-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem 1rem; margin-bottom: .5rem; }
 #map-status { color: var(--muted); font-size: .85rem; margin: 0; }
@@ -195,6 +221,7 @@ button:disabled { cursor: wait; }
   .wrap { width: min(100% - 2.5rem, 70rem); }
   .masthead-inner { gap: 1.8rem; }
   .nav { gap: 1.25rem; }
+  #masthead-data { display: none; }
   .dashboard { grid-template-columns: 1fr; row-gap: 1.75rem; }
   .insights { max-width: 32rem; }
   .hero-inner { padding: 2.25rem; }
@@ -209,7 +236,7 @@ button:disabled { cursor: wait; }
   .masthead-status { grid-column: 2; grid-row: 1; }
   .masthead-status span { display: none; }
   .icon-button { width: 2.2rem; height: 2.2rem; }
-  .nav { grid-column: 1 / -1; min-height: 2.5rem; }
+  .nav { grid-column: 1 / -1; min-height: 2.5rem; gap: .9rem; }
   .main { padding-top: 1rem; }
   .hero { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
   .hero-inner { padding: 1.3rem .65rem 1.3rem 1.05rem; }

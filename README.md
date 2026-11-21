@@ -53,6 +53,8 @@ The **Worldwide tours** map opens centred on Bilbao. Use the zoom controls, drag
 
 Use **Ignore** to dim a concert in **Upcoming**. Apollo saves the choice for that concert and keeps it in the list. **Undo ignore** restores the original appearance.
 
+**Artists** lists the Ampache inventory, including entries without a country. Select an artist’s country to correct it, clear it, or restore the catalog value. Apollo saves country corrections locally and uses them in future scans. The green dot means Apollo found an upcoming date. The grey dot means there are no confirmed dates, with a tooltip that distinguishes a checked calendar from an unconfirmed tour. Use the refresh button on this tab to sync the Ampache inventory.
+
 Open **Source health → Manage sources** to enable or disable individual calendar connectors. Choices are saved in the local database and take priority over the corresponding defaults in `[sources]`. They apply to the next scheduled, command-line, or web scan. Turning off a source keeps concerts already found through it.
 
 On the server, install the bundled user unit with `install -m 644 deploy/systemd/apollo-web.service ~/.config/systemd/user/`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now apollo-web.service`. The dashboard listens on loopback. From another device, open a tunnel using the same SSH destination you use to administer the server:
