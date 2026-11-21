@@ -15,6 +15,7 @@ from .origin import Origin
 from .sources import Event
 
 _SOURCE_ENABLED_PREFIX = "source_enabled:"
+_CONCERT_IGNORED_PREFIX = "concert_ignored:"
 
 
 class StateBusy(RuntimeError):
@@ -196,6 +197,31 @@ def upcoming_concerts(
 
 def pending_concerts(db: sqlite3.Connection, today: date) -> list[dict]:
     return upcoming_concerts(db, today, pending_only=True)
+
+
+def ignored_concert_ids(db: sqlite3.Connection, today: date) -> set[int]:
+    rows = db.execute(
+        """SELECT c.id FROM concerts AS c
+           JOIN settings AS s ON s.key = ? || c.id
+           WHERE c.expires_on >= ? AND s.value = 'true'""",
+        (_CONCERT_IGNORED_PREFIX, today.isoformat()),
+    )
+    return {row["id"] for row in rows}
+
+
+def set_concert_ignored(db: sqlite3.Connection, concert_id: int, today: date, ignored: bool) -> bool:
+    with db:
+        concert = db.execute(
+            "SELECT 1 FROM concerts WHERE id = ? AND expires_on >= ?", (concert_id, today.isoformat()),
+        ).fetchone()
+        if concert is None:
+            return False
+        key = _CONCERT_IGNORED_PREFIX + str(concert_id)
+        if ignored:
+            set_setting(db, key, True)
+        else:
+            db.execute("DELETE FROM settings WHERE key = ?", (key,))
+    return True
 
 
 def mark_delivered(db: sqlite3.Connection, ids: tuple[int, ...], today: date):

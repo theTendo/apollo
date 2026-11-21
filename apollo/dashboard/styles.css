@@ -120,6 +120,13 @@ button:disabled { cursor: wait; }
 .event-links a { display: inline-flex; align-items: center; gap: .42rem; min-height: 2.125rem; padding: .18rem .38rem; font-size: .875rem; font-weight: 650; text-decoration-color: #a8806b; }
 .event-links a::before { content: ""; width: .27rem; height: .27rem; background: var(--gold); transform: rotate(45deg); }
 .event-links a:hover { text-decoration-color: currentColor; background: #ede5d3; }
+.concert-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .2rem; min-width: 0; }
+.concert-ignore { min-height: 2rem; padding: .25rem .38rem; border: 0; background: transparent; color: var(--muted); font-size: .825rem; text-decoration: underline; text-underline-offset: .15em; }
+.concert-ignore:hover { color: var(--accent-dark); }
+.concert-action-error { margin: 0; color: var(--accent-dark); font-size: .825rem; }
+.concert.is-ignored > .date-block,
+.concert.is-ignored > .event-content,
+.concert.is-ignored .event-links a:not(:hover):not(:focus-visible) { opacity: .3; }
 
 .tour-item { border-bottom: 1px solid var(--rule); }
 .tour-item summary { list-style: none; display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; gap: 1.35rem; align-items: center; min-height: 6.65rem; padding: 1rem 0; cursor: pointer; }
@@ -161,7 +168,8 @@ button:disabled { cursor: wait; }
 @media (max-width: 61rem) {
   .concert { grid-template-columns: 4.6rem minmax(0, 1fr); gap: .5rem 1rem; }
   .concert .date-block { grid-row: span 2; }
-  .event-links { grid-column: 2; justify-content: flex-start; max-width: none; }
+  .concert-actions { grid-column: 2; align-items: flex-start; }
+  .event-links { justify-content: flex-start; max-width: none; }
 }
 
 @media (max-width: 52rem) {

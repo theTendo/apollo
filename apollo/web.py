@@ -18,7 +18,10 @@ from zoneinfo import ZoneInfo
 
 from .config import load_config
 from .sources import source_jobs
-from .state import get_setting, open_state, set_source_enabled, source_overrides, upcoming_concerts
+from .state import (
+    get_setting, ignored_concert_ids, open_state, set_concert_ignored,
+    set_source_enabled, source_overrides, upcoming_concerts,
+)
 
 _LOG = logging.getLogger("apollo")
 _ASSETS = Path(__file__).with_name("dashboard")
@@ -36,6 +39,7 @@ _TOUR_FIELDS = ("date", "ends_on", "city", "country", "venue", "url")
 _REFRESH_COMMANDS = {"scan": ("scan",), "tour": ("tour", "--refresh")}
 _REFRESH_ROUTES = {f"/api/refresh/{kind}": kind for kind in _REFRESH_COMMANDS}
 _SOURCE_ROUTE = "/api/sources/"
+_CONCERT_IGNORE_ROUTE = re.compile(r"/api/concerts/([1-9][0-9]{0,18})/ignore")
 
 
 def _web_url(value: object) -> bool:
@@ -153,9 +157,11 @@ def dashboard_data(db, today: date, tour_report_path: Path, now: datetime, sourc
     concerts = []
     scan = None
     if db is not None:
+        ignored = ignored_concert_ids(db, today)
         for row in upcoming_concerts(db, today):
             concerts.append({
                 **{name: row.get(name) for name in _CONCERT_FIELDS},
+                "id": row["id"], "ignored": row["id"] in ignored,
                 "links": {url: source for url, source in row["links"].items() if _web_url(url)},
             })
         record = get_setting(db, "latest_scan")
@@ -298,6 +304,26 @@ def make_handler(
 
         do_HEAD = do_GET
 
+        def _update_concert_ignore(self, concert_id: int):
+            value = self.headers.get("X-Apollo-Concert-Ignored")
+            if (value not in {"true", "false"}
+                    or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+                self._json(403, {"error": "Concert updates require a same-origin request."})
+                return
+            ignored = value == "true"
+            today = datetime.now(ZoneInfo("Europe/Madrid")).date()
+            try:
+                with open_state(state_path) as db:
+                    saved = set_concert_ignored(db, concert_id, today, ignored)
+            except (OSError, sqlite3.Error):
+                _LOG.exception("Could not save the dashboard concert setting.")
+                self._json(503, {"error": "Could not save the concert setting."})
+                return
+            if not saved:
+                self._json(404, {"error": "Concert not found."})
+                return
+            self._json(200, {"id": concert_id, "ignored": ignored})
+
         def _update_source(self):
             enabled = self.headers.get("X-Apollo-Source-Enabled")
             if (enabled not in {"true", "false"}
@@ -321,6 +347,10 @@ def make_handler(
 
         def do_POST(self):
             if not self._check_host():
+                return
+            concert = _CONCERT_IGNORE_ROUTE.fullmatch(self.path)
+            if concert and int(concert[1]) < 2**63:
+                self._update_concert_ignore(int(concert[1]))
                 return
             if config_path is not None and self.path.startswith(_SOURCE_ROUTE):
                 self._update_source()

@@ -39,6 +39,7 @@ const countryNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayN
 const state = {
   view: 'upcoming', data: null, error: false, loading: true, refresh: {},
   sourcesOpen: false, sourcePending: new Set(), sourceError: '',
+  concertPending: new Set(), concertErrors: new Set(),
 };
 let loadVersion = 0;
 
@@ -123,6 +124,7 @@ function normalized(text) {
 
 function concertRow(concert) {
   const row = element('li', 'concert');
+  row.classList.toggle('is-ignored', concert.ignored);
   const info = element('div', 'event-content');
   const heading = element('h3', 'event-title', concert.artist || concert.title);
   const place = element('p', 'event-place');
@@ -137,8 +139,48 @@ function concertRow(concert) {
     const link = externalLink(url, label || 'Event details');
     if (link) links.append(link);
   }
-  row.append(dateBlock(concert.date), info, links);
+  const actions = element('div', 'concert-actions');
+  if (links.childElementCount) actions.append(links);
+  const button = element('button', 'concert-ignore', concert.ignored ? 'Undo ignore' : 'Ignore');
+  button.type = 'button';
+  button.id = `concert-ignore-${concert.id}`;
+  button.disabled = state.concertPending.has(concert.id);
+  button.setAttribute('aria-label', `${concert.ignored ? 'Undo ignore for' : 'Ignore'} ${heading.textContent}, ${formatDate(concert.date)}`);
+  button.addEventListener('click', () => toggleConcertIgnore(concert, button));
+  actions.append(button);
+  if (state.concertErrors.has(concert.id)) {
+    const feedback = element('p', 'concert-action-error', 'Could not save. Try again.');
+    feedback.setAttribute('role', 'status');
+    actions.append(feedback);
+  }
+  row.append(dateBlock(concert.date), info, actions);
   return row;
+}
+
+async function toggleConcertIgnore(concert, button) {
+  const { id, ignored } = concert;
+  if (state.concertPending.has(id)) return;
+  const hadFocus = document.activeElement === button;
+  state.concertPending.add(id);
+  state.concertErrors.delete(id);
+  button.disabled = true;
+  try {
+    const saved = await requestJSON(`./api/concerts/${id}/ignore`, {
+      method: 'POST', headers: { 'X-Apollo-Concert-Ignored': String(!ignored) },
+    });
+    const current = state.data.concerts.find((item) => item.id === id);
+    if (current) current.ignored = saved.ignored;
+    if (state.loading) await load();
+  } catch {
+    state.concertErrors.add(id);
+  } finally {
+    state.concertPending.delete(id);
+    if (state.view === 'upcoming') {
+      const restoreFocus = hadFocus && (document.activeElement === document.body || document.activeElement === button);
+      renderResults();
+      if (restoreFocus) byId(button.id)?.focus();
+    }
+  }
 }
 
 function tourRow(artist) {

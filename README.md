@@ -49,6 +49,8 @@ Run `apollo web` and open [the dashboard](http://127.0.0.1:8787) in a browser on
 
 Click the refresh button on **Upcoming** to scan concert sources and queue any new matches for the scheduled email. On **Worldwide tours**, the same button checks artist calendars around the world. The dashboard shows progress and loads the results when the lookup finishes. A tour refresh can take several minutes.
 
+Use **Ignore** to dim a concert in **Upcoming**. Apollo saves the choice for that concert and keeps it in the list. **Undo ignore** restores the original appearance.
+
 Open **Source health → Manage sources** to enable or disable individual calendar connectors. Choices are saved in the local database and take priority over the corresponding defaults in `[sources]`. They apply to the next scheduled, command-line, or web scan. Turning off a source keeps concerts already found through it.
 
 On the server, install the bundled user unit with `install -m 644 deploy/systemd/apollo-web.service ~/.config/systemd/user/`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now apollo-web.service`. The dashboard listens on loopback. From another device, open a tunnel using the same SSH destination you use to administer the server:

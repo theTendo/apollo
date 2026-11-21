@@ -153,6 +153,42 @@ class DashboardTests(unittest.TestCase):
         self.assertGreaterEqual(self.request("/api/dashboard", host="example.org:8765")[0], 400)
         self.assertGreaterEqual(self.request("/api/dashboard", method="POST")[0], 400)
 
+    def test_ignore_persists_for_one_concert_and_can_be_undone(self):
+        today = datetime.now(ZoneInfo("Europe/Madrid")).date()
+        artist = TrackedArtist(SourceArtist("7", "Example Artist", (), None), "ES")
+        matches = [
+            (artist, Event("Example listings", str(offset), today + timedelta(days=offset), "Example Concert", (),
+                           "Example Venue", "Bilbao", "ES", "Bizkaia", f"https://example.org/{offset}"))
+            for offset in (-1, 1, 2)
+        ]
+        stats = {"successful_sources": 1, "failed_sources": 0}
+        with open_state(self.state) as db:
+            save_scan(db, today, matches, stats)
+            first, second = upcoming_concerts(db, today)
+
+        route = f"/api/concerts/{first['id']}/ignore"
+        ignore = "X-Apollo-Concert-Ignored: true\r\n"
+        self.assertEqual(self.request(route, method="POST")[0], 403)
+        self.assertEqual(self.request(route, method="POST", headers=ignore + "Sec-Fetch-Site: cross-site\r\n")[0], 403)
+        self.assertEqual(self.request("/api/concerts/9999999999999999999/ignore", method="POST", headers=ignore)[0], 404)
+        self.assertEqual(self.request("/api/concerts/1/ignore", method="POST", headers=ignore)[0], 404)
+        self.assertEqual(self.request(route)[0], 404)
+        before = json.loads(self.request("/api/dashboard")[2])["concerts"]
+        self.assertTrue(all(not concert["ignored"] for concert in before))
+
+        for _ in range(2):
+            code, _, body = self.request(route, method="POST", headers=ignore)
+            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(body), {"id": first["id"], "ignored": True})
+        with open_state(self.state) as db:
+            self.assertEqual(save_scan(db, today, matches, stats), 0)
+
+        after = json.loads(self.request("/api/dashboard")[2])["concerts"]
+        self.assertEqual([(row["id"], row["ignored"]) for row in after], [(first["id"], True), (second["id"], False)])
+        undo = "X-Apollo-Concert-Ignored: false\r\n"
+        self.assertEqual(self.request(route, method="POST", headers=undo)[0], 200)
+        self.assertEqual(json.loads(self.request("/api/dashboard")[2])["concerts"], before)
+
     def test_sources_can_be_managed_individually_independent_of_last_scan(self):
         config = self.root / "config.toml"
         config.write_text("[sources]\nlocal_agendas = true\n")
