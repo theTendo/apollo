@@ -122,6 +122,7 @@ button:disabled { cursor: wait; }
 .artist-country { display: inline-flex; align-items: center; gap: .35rem; max-width: 100%; min-height: 2rem; padding: .15rem .4rem; border: 1px solid transparent; background: none; color: var(--accent-dark); text-align: left; overflow-wrap: anywhere; }
 .artist-country:hover { background: var(--surface); border-color: var(--rule); }
 .artist-country-empty { color: var(--muted); }
+.artist-flag { flex: none; width: 1.25rem; height: .875rem; background: url('./artist-flags.webp') no-repeat; background-size: 2600% 2600%; }
 .country-dialog { width: min(28rem, calc(100% - 2rem)); border: 3px double var(--gold); background: var(--paper); color: var(--ink); padding: 1.3rem; }
 .country-dialog::backdrop { background: #202e2670; }
 .country-dialog h2 { font: 700 2rem/1 var(--serif); margin: 0; }

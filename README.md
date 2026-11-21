@@ -69,6 +69,8 @@ Both header illustrations are from Alphonse Mucha’s *The Arts* series (1898). 
 
 The map is served locally using [Leaflet 1.9.4](https://leafletjs.com/) and [Leaflet.markercluster 1.5.3](https://github.com/Leaflet/Leaflet.markercluster). The [Natural Earth 1:50m boundaries](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_50m_admin_0_countries.geojson) are bundled as GeoJSON with coordinates rounded to four decimal places. The city index uses [GeoNames](https://www.geonames.org/export/) data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). To rebuild it, run `python3 -m scripts.build_city_catalog /path/to/geonamescache.whl` with the [geonamescache 3.0.2 wheel](https://pypi.org/project/geonamescache/3.0.2/).
 
+Country flags in **Artists** are bundled from [Flagpedia](https://flagpedia.net/download/icons).
+
 ### Worldwide tour status
 
 `apollo --tour` (also `apollo tour`) lists followed artists with upcoming physical live dates **in any country**, including Spanish performers playing outside Bizkaia. It reads the current Ampache inventory and existing identity verification, then consults public Songkick artist calendars. When available, MusicBrainz's external links identify the correct Songkick profile; otherwise a unique exact name or verified alias is required. No new API credential is needed. Artist profile requests are spaced at least one second apart; the first lookup of a large library can take several minutes and reports progress to standard error.

@@ -455,6 +455,15 @@ function artistRow(artist) {
   edit.type = 'button';
   edit.id = `artist-origin-${artist.id}`;
   edit.setAttribute('aria-label', `Edit country for ${artist.name}. ${label}`);
+  if (/^[A-Z]{2}$/.test(artist.country)) {
+    const flag = element('span', 'artist-flag');
+    flag.setAttribute('aria-hidden', 'true');
+    // The letters of the country code select a column and a row in the flag sheet.
+    const column = artist.country.charCodeAt(0) - 65;
+    const line = artist.country.charCodeAt(1) - 65;
+    flag.style.backgroundPosition = `${4 * column}% ${4 * line}%`;
+    edit.append(flag);
+  }
   edit.append(element('span', '', label), icon('chevron'));
   edit.addEventListener('click', () => editArtistCountry(artist));
   country.append(edit);
