@@ -30,6 +30,7 @@ KULTURKLIK = (
 TICKETMASTER = "https://app.ticketmaster.com/discovery/v2/events.json"
 BANDSINTOWN = "https://rest.bandsintown.com/artists/"
 FEVER = "https://kulturalive.com/es/salas/santana-27-fever"
+FEVER_AGENDA = "https://kulturalive.com/es/agenda?venue=santana-27-fever"
 SONORA = "https://www.euskalherrikoteknoa.eu/recintos/sala-sonora/"
 MYTHO = "https://app.futuratickets.com/es/agenda/recinto/sala-mytho-bilbao-bilbao"
 CRYSTAL = "https://elcrystalbilbao.com/"
@@ -472,12 +473,19 @@ def _plain(html: str) -> str:
 
 
 def _fever() -> Iterator[Event]:
-    page = _read(FEVER)
-    rows = re.findall(
-        r'<li class="agenda-row" data-event-id="([^"]+)">(.*?)</li>', page, re.S,
-    )
-    if not rows and "venue-programme" not in page:
-        raise SourceError("Could not find the Kultura Live venue agenda")
+    agenda_row = re.compile(r'<li class="agenda-row" data-event-id="([^"]+)">(.*?)</li>', re.S)
+    try:
+        page = _read(FEVER)
+        rows = agenda_row.findall(page)
+        if not rows and "venue-programme" not in page:
+            raise SourceError("Could not find the Kultura Live venue agenda")
+    except SourceError:
+        rows = [
+            (source_id, row) for source_id, row in agenda_row.findall(_read(FEVER_AGENDA))
+            if 'href="/es/salas/santana-27-fever"' in row
+        ]
+        if not rows:
+            raise SourceError("Could not find Santana 27 in the Kultura Live agenda") from None
     for source_id, row in rows:
         start = re.search(r'<time datetime="([^"]+)"', row, re.I)
         headline = re.search(

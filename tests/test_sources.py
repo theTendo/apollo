@@ -43,6 +43,20 @@ class SourceTests(TestCase):
                 self.assertEqual(sources._read(sources.FEVER), "agenda")
         self.assertEqual(read.call_count, 2)
 
+    def test_kultura_live_falls_back_to_the_filtered_agenda(self):
+        def row(key, venue):
+            return f'''<li class="agenda-row" data-event-id="{key}">
+              <time datetime="2027-01-15T21:00:00+01:00"></time>
+              <h3 class="agenda-row__title"><a href="/es/eventos/{key}">Example Band</a></h3>
+              <p class="agenda-row__venue"><a href="/es/salas/{venue}">Venue</a></p>
+            </li>'''
+
+        agenda = row("santana-event", "santana-27-fever") + row("other-event", "other-venue")
+        with patch.object(sources, "_read", side_effect=[sources.SourceError("HTTP 502"), agenda]) as read:
+            event, = list(sources._fever())
+        self.assertEqual([call.args[0] for call in read.call_args_list], [sources.FEVER, sources.FEVER_AGENDA])
+        self.assertEqual((event.source_id, event.venue, event.city), ("santana-event", "Santana 27", "Bilbao"))
+
     def test_kulturklik_retains_city_province_and_running_dates(self):
         item = {
             "documentName": "Example Band",

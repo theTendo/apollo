@@ -114,7 +114,7 @@ The example configuration enables these public listings. Coverage combines local
 | Source | Coverage |
 | --- | --- |
 | [Kulturklik](https://opendata.euskadi.eus/catalogo/-/kulturklik-agenda-cultural/) | Open cultural calendar with concerts and festivals |
-| [Kultura Live](https://kulturalive.com/es/salas/santana-27-fever) | Santana 27 / Fever, Bilbao |
+| [Kultura Live](https://kulturalive.com/es/salas/santana-27-fever) | Santana 27 / Fever, Bilbao. Uses the venue filter on Kultura Live's public agenda if the dedicated page fails. |
 | [Euskal Herriko Teknoa](https://www.euskalherrikoteknoa.eu/recintos/sala-sonora/) | Sala Sonora, Erandio |
 | [Futura Tickets](https://app.futuratickets.com/es/agenda/recinto/sala-mytho-bilbao-bilbao) | Sala Mytho, Bilbao |
 | [Crystal](https://elcrystalbilbao.com/) | Crystal, Bilbao |
