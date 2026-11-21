@@ -18,6 +18,7 @@ const refreshViews = {
     kind: 'scan',
     label: 'Scan concert sources now',
     running: 'Scanning concert sources…',
+    disabled: 'Enable a source in Source health to start a scan.',
     completed: 'Concert scan complete.',
     partial: 'Concert scan finished. Some sources or artists could not be checked.',
     failed: 'The concert scan could not finish. Try again shortly.',
@@ -35,7 +36,10 @@ const dateFormatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', ti
 const monthFormatter = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
 const updatedFormatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Madrid' });
 const countryNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames('en', { type: 'region' }) : null;
-const state = { view: 'upcoming', data: null, error: false, loading: true, refresh: {} };
+const state = {
+  view: 'upcoming', data: null, error: false, loading: true, refresh: {},
+  sourcesOpen: false, sourcePending: new Set(), sourceError: '',
+};
 let loadVersion = 0;
 
 function element(tag, className = '', content) {
@@ -180,31 +184,83 @@ function insightTitle(symbol, title) {
   return heading;
 }
 
-function scanInsight(scan) {
+function scanInsight(scan, sources) {
   const heading = insightTitle('layers', 'Source health');
-  if (!scan) return [heading, element('p', 'snapshot-description', 'Apollo has not recorded a concert scan yet.')];
-  const done = Number(scan.successful_sources) || 0;
-  const failed = Number(scan.failed_sources) || 0;
-  const parts = [heading, element('p', 'snapshot', `${done} / ${done + failed}`), element('p', 'snapshot-description', 'sources responded')];
+  const active = sources.filter((source) => source.enabled);
+  const done = active.filter((source) => source.listings !== null && !source.error).length;
+  const failed = active.filter((source) => source.error).length;
+  const parts = [heading];
+  if (active.length) {
+    parts.push(element('p', 'snapshot', `${done} / ${active.length}`), element('p', 'snapshot-description', 'enabled sources responded'));
+  } else {
+    parts.push(element('p', 'snapshot-description', 'All sources are disabled.'));
+  }
   const stats = element('dl', 'source-meta');
-  metric(stats, 'Last scan', scan.checked_at ? checkTime(scan.checked_at) : formatDate(scan.day));
+  const checked = scan?.checked_at ? checkTime(scan.checked_at) : (scan?.day ? formatDate(scan.day) : 'Not yet scanned');
+  metric(stats, 'Last scan', checked);
   metric(stats, 'Unavailable sources', failed);
   parts.push(stats);
-  if (Array.isArray(scan.sources) && scan.sources.length) {
-    const details = element('details', 'source-details');
-    const summary = element('summary', '', 'View source status');
-    summary.append(icon('chevron'));
-    const sources = element('ul', 'source-list');
-    for (const source of scan.sources) {
-      const item = element('li', source.error ? 'source-error' : '');
-      const status = source.error || `${source.listings ?? 0} listings`;
-      item.append(element('span', '', source.name), element('span', '', status));
-      sources.append(item);
-    }
-    details.append(summary, sources);
-    parts.push(details);
+  const details = element('details', 'source-details');
+  details.open = state.sourcesOpen;
+  const summary = element('summary', '', 'Manage sources');
+  summary.append(icon('chevron'));
+  const list = element('ul', 'source-list');
+  for (const source of sources) {
+    const item = element('li', source.enabled && source.error ? 'source-error' : '');
+    const label = element('label', 'source-toggle');
+    const checkbox = element('input');
+    checkbox.type = 'checkbox';
+    checkbox.id = `source-${source.key}`;
+    checkbox.checked = source.enabled;
+    checkbox.disabled = state.sourcePending.has(source.key);
+    checkbox.addEventListener('change', () => updateSource(source, checkbox));
+    label.append(checkbox, element('span', '', source.name));
+    let status = 'Disabled';
+    if (source.enabled) status = source.error || (source.listings === null ? 'Not scanned' : `${source.listings} listings`);
+    item.append(label, element('span', 'source-result', status));
+    list.append(item);
   }
+  const feedback = element('p', 'source-feedback', state.sourceError || 'Changes apply to the next scan.');
+  feedback.setAttribute('role', 'status');
+  details.append(summary, feedback, list);
+  parts.push(details);
   return parts;
+}
+
+function rememberSourcesOpen() {
+  const details = byId('insights').querySelector('.source-details');
+  if (details) state.sourcesOpen = details.open;
+}
+
+function renderSourceHealth() {
+  rememberSourcesOpen();
+  const { scan, sources } = state.data;
+  byId('insights').replaceChildren(...scanInsight(scan, sources));
+}
+
+async function updateSource(source, checkbox) {
+  const enabled = checkbox.checked;
+  const hadFocus = document.activeElement === checkbox;
+  state.sourcePending.add(source.key);
+  checkbox.disabled = true;
+  state.sourceError = '';
+  renderRefresh();
+  try {
+    const saved = await requestJSON(`./api/sources/${encodeURIComponent(source.key)}`, {
+      method: 'POST', headers: { 'X-Apollo-Source-Enabled': String(enabled) },
+    });
+    const current = state.data.sources.find((row) => row.key === source.key);
+    if (current) current.enabled = saved.enabled;
+    if (saved.enabled && state.refresh.upcoming === 'disabled') delete state.refresh.upcoming;
+    await load();
+  } catch {
+    state.sourceError = `Could not save the setting for ${source.name}. Try again.`;
+  } finally {
+    state.sourcePending.delete(source.key);
+    if (state.view === 'upcoming') renderSourceHealth();
+    renderRefresh();
+    if (hadFocus && document.activeElement === document.body) byId(checkbox.id)?.focus();
+  }
 }
 
 function checkTime(value) {
@@ -321,6 +377,7 @@ function render() {
     const { tours, scan } = state.data;
     fillCountries(tours);
     if (state.view === 'tours') {
+      rememberSourcesOpen();
       status.textContent = tours.checked_at ? `Checked ${checkTime(tours.checked_at)}` : 'No tour snapshot';
       byId('insights').replaceChildren(...tourInsight(tours));
       if (tours.available && tours.stale) {
@@ -329,7 +386,7 @@ function render() {
     } else {
       const lastScan = scan?.checked_at ? checkTime(scan.checked_at) : scan?.day && formatDate(scan.day);
       status.textContent = lastScan ? `Scanned ${lastScan}` : 'No scan recorded';
-      byId('insights').replaceChildren(...scanInsight(scan));
+      renderSourceHealth();
     }
   } else {
     status.textContent = state.loading ? 'Loading calendar' : 'Calendar unavailable';
@@ -348,7 +405,7 @@ function renderRefresh() {
   const copy = refreshViews[state.view];
   const status = state.refresh[state.view];
   const button = byId('reload');
-  button.disabled = state.loading || status === 'running';
+  button.disabled = state.loading || status === 'running' || (state.view === 'upcoming' && state.sourcePending.size > 0);
   button.title = copy.label;
   button.setAttribute('aria-label', copy.label);
   const notice = byId('refresh-status');
@@ -387,7 +444,9 @@ async function load() {
   render();
   try {
     const data = await requestJSON('./api/dashboard');
-    if (!Array.isArray(data.concerts) || !Array.isArray(data.tours?.artists)) throw new Error('Invalid calendar data');
+    if (!Array.isArray(data.concerts) || !Array.isArray(data.tours?.artists) || !Array.isArray(data.sources)) {
+      throw new Error('Invalid calendar data');
+    }
     if (version === loadVersion) state.data = data;
   } catch {
     if (version === loadVersion) state.error = true;
@@ -417,6 +476,11 @@ async function watchRefresh(view, url) {
 async function startRefresh() {
   const view = state.view;
   if (state.refresh[view] === 'running') return;
+  if (view === 'upcoming' && state.data?.sources.length && state.data.sources.every((source) => !source.enabled)) {
+    state.refresh[view] = 'disabled';
+    renderRefresh();
+    return;
+  }
   const url = `./api/refresh/${refreshViews[view].kind}`;
   state.refresh[view] = 'running';
   renderRefresh();

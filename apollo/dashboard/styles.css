@@ -150,8 +150,11 @@ button:disabled { cursor: wait; }
 .source-details summary { list-style: none; padding: .7rem 0 0; display: flex; justify-content: space-between; align-items: center; gap: .5rem; color: var(--accent-dark); font-size: .875rem; font-weight: 650; cursor: pointer; }
 .source-list { margin: .7rem 0 0; padding: 0; list-style: none; }
 .source-list li { display: flex; justify-content: space-between; align-items: baseline; gap: .4rem; padding: .45rem 0; border-top: 1px solid var(--rule); font-size: .875rem; }
-.source-list span:last-child { text-align: right; max-width: 56%; color: var(--muted); overflow-wrap: anywhere; }
-.source-list .source-error span:last-child { color: var(--accent-dark); }
+.source-toggle { display: inline-flex; align-items: flex-start; gap: .45rem; cursor: pointer; }
+.source-toggle input { accent-color: var(--pine); flex: 0 0 auto; margin: .2rem 0 0; }
+.source-result { text-align: right; max-width: 45%; color: var(--muted); overflow-wrap: anywhere; }
+.source-error .source-result { color: var(--accent-dark); }
+.source-feedback { color: var(--muted); font-size: .825rem; margin: .6rem 0 0; }
 .footer { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .6rem; border-top: 3px double var(--rule); margin-top: 2.5rem; padding: 1rem 0 1.65rem; color: var(--muted); font-size: .875rem; }
 .footer-brand { color: var(--ink); font: 700 1.12rem/1 var(--serif); text-transform: uppercase; letter-spacing: .15em; }
 

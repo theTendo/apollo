@@ -1,7 +1,8 @@
 import json
 from datetime import date
+from urllib.error import URLError
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from apollo import sources
 
@@ -10,6 +11,37 @@ class SourceTests(TestCase):
     def setUp(self):
         self.today = date(2027, 1, 1)
         self.until = date(2027, 1, 31)
+
+    def test_individual_overrides_can_disable_and_enable_members_of_a_group(self):
+        settings = {"local_agendas": True}
+        keys = ["kultura_live", "eh_teknoa_sonora", "futura_mytho", "crystal_bilbao", "bilbao_bbk_live"]
+        overrides = dict.fromkeys(keys, False)
+        overrides["kulturklik"] = True
+        with patch.object(sources, "_kulturklik", return_value=iter(())) as kulturklik:
+            with patch.object(sources, "_read") as read:
+                result, = sources.collect_sources(settings, [], self.today, self.until,
+                                                  overrides=overrides)
+        self.assertEqual(result.key, "kulturklik")
+        kulturklik.assert_called_once()
+        read.assert_not_called()
+
+    def test_configured_connectors_keep_their_ids_when_reordered(self):
+        first = {"name": "First calendar", "url": "https://example.org/one"}
+        second = {"name": "Second calendar", "url": "https://example.org/two"}
+        original = sources.source_jobs({"jsonld": [first, second]}, self.today, self.until)
+        reordered = sources.source_jobs({"jsonld": [second, first]}, self.today, self.until)
+        self.assertEqual({job.name: job.key for job in original}, {job.name: job.key for job in reordered})
+        self.assertEqual(len({job.key for job in original}), len(original))
+
+    def test_read_retries_a_timeout_once(self):
+        request = MagicMock()
+        response = request.__enter__.return_value
+        response.read.return_value = b"agenda"
+        response.headers.get_content_charset.return_value = "utf-8"
+        with patch.object(sources, "urlopen", side_effect=[URLError(TimeoutError()), request]) as read:
+            with patch.object(sources.time, "sleep"):
+                self.assertEqual(sources._read(sources.FEVER), "agenda")
+        self.assertEqual(read.call_count, 2)
 
     def test_kulturklik_retains_city_province_and_running_dates(self):
         item = {

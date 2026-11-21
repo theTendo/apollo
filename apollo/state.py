@@ -14,6 +14,8 @@ from .matching import TrackedArtist
 from .origin import Origin
 from .sources import Event
 
+_SOURCE_ENABLED_PREFIX = "source_enabled:"
+
 
 class StateBusy(RuntimeError):
     pass
@@ -82,6 +84,19 @@ def set_setting(db: sqlite3.Connection, key: str, value):
         "INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (key, json.dumps(value)),
     )
+
+
+def source_overrides(db: sqlite3.Connection) -> dict[str, bool]:
+    rows = db.execute("SELECT key, value FROM settings WHERE key GLOB ?", (_SOURCE_ENABLED_PREFIX + "*",))
+    return {
+        row["key"].removeprefix(_SOURCE_ENABLED_PREFIX): row["value"] == "true"
+        for row in rows if row["value"] in {"true", "false"}
+    }
+
+
+def set_source_enabled(db: sqlite3.Connection, key: str, enabled: bool) -> None:
+    with db:
+        set_setting(db, _SOURCE_ENABLED_PREFIX + key, enabled)
 
 
 def get_origin(db: sqlite3.Connection, artist_id: str, signature: str):

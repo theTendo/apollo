@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta
 from html import unescape
 from html.parser import HTMLParser
@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .geography import is_in_bizkaia
 from .sources import (
-    Event, MADRID, SourceError, _MONTHS, _country, _event_nodes, _json,
+    Event, MADRID, SourceError, SourceJob, _MONTHS, _country, _event_nodes, _json,
     _jsonld, _jsonld_nodes, _local_day, _plain, _public_url, _read,
     _schema_event, _schema_types, _text,
 )
@@ -274,8 +274,7 @@ def _fever_official(today: date) -> Iterator[Event]:
             )
 
 
-def agenda_jobs(settings: dict, today: date, until: date) -> list[tuple[str, Callable]]:
-    jobs = []
+def agenda_jobs(settings: dict, today: date, until: date) -> list[SourceJob]:
     adapters = [
         ("bizkaianow", "Bizkaia Now / Euskadi Now", lambda: _bizkaianow(today, until)),
         ("jacksonlive", "JacksOnLive / Bizkaia", _jacksonlive),
@@ -283,9 +282,6 @@ def agenda_jobs(settings: dict, today: date, until: date) -> list[tuple[str, Cal
         ("fanmusicfest", "FanMusicFest", lambda: _fanmusicfest(today, until)),
         ("fever_official", "Fever / Official", lambda: _fever_official(today)),
     ]
-    for key, name, adapter in adapters:
-        if settings.get(key):
-            jobs.append((name, adapter))
     calendars = [
         ("bandsintown_bilbao", {"name": "Bandsintown / Bilbao", "url": "https://www.bandsintown.com/c/bilbao-spain"}),
         ("resident_advisor", {"name": "Resident Advisor / Bilbao", "url": "https://ra.co/events/es/bilbao"}),
@@ -293,6 +289,5 @@ def agenda_jobs(settings: dict, today: date, until: date) -> list[tuple[str, Cal
                                "venue": "Sala Sonora", "city": "Erandio", "province": "Bizkaia", "country": "ES"}),
     ]
     for key, config in calendars:
-        if settings.get(key):
-            jobs.append((config["name"], lambda config=config: _jsonld({**config, "listing": True})))
-    return jobs
+        adapters.append((key, config["name"], lambda config=config: _jsonld({**config, "listing": True})))
+    return [SourceJob(key, name, bool(settings.get(key)), adapter) for key, name, adapter in adapters]

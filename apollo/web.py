@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import subprocess
+from collections import Counter
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,7 +16,9 @@ from threading import Lock, Thread
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from .state import get_setting, upcoming_concerts
+from .config import load_config
+from .sources import source_jobs
+from .state import get_setting, open_state, set_source_enabled, source_overrides, upcoming_concerts
 
 _LOG = logging.getLogger("apollo")
 _ASSETS = Path(__file__).with_name("dashboard")
@@ -32,6 +35,7 @@ _CONCERT_FIELDS = ("artist", "title", "city", "venue", "date", "ends_on")
 _TOUR_FIELDS = ("date", "ends_on", "city", "country", "venue", "url")
 _REFRESH_COMMANDS = {"scan": ("scan",), "tour": ("tour", "--refresh")}
 _REFRESH_ROUTES = {f"/api/refresh/{kind}": kind for kind in _REFRESH_COMMANDS}
+_SOURCE_ROUTE = "/api/sources/"
 
 
 def _web_url(value: object) -> bool:
@@ -125,7 +129,27 @@ def _read_tours(path: Path, today: date, now: datetime) -> dict:
     }
 
 
-def dashboard_data(db, today: date, tour_report_path: Path, now: datetime) -> dict:
+def _source_status(db, today: date, settings: dict, results: list[dict]) -> list[dict]:
+    jobs = source_jobs(settings, today, today)
+    overrides = source_overrides(db) if db is not None else {}
+    by_key = {row["key"]: row for row in results if row["key"]}
+    # Old scans only stored display names. Match those when the name identifies one source.
+    by_name = {row["name"]: row for row in results if not row["key"]}
+    name_counts = Counter(job.name for job in jobs)
+    sources = []
+    for job in jobs:
+        result = by_key.get(job.key)
+        if result is None and name_counts[job.name] == 1:
+            result = by_name.get(job.name)
+        sources.append({
+            "key": job.key, "name": job.name, "enabled": job.enabled(overrides),
+            "listings": result["listings"] if result else None,
+            "error": result["error"] if result else None,
+        })
+    return sources
+
+
+def dashboard_data(db, today: date, tour_report_path: Path, now: datetime, source_settings: dict | None = None) -> dict:
     concerts = []
     scan = None
     if db is not None:
@@ -138,22 +162,25 @@ def dashboard_data(db, today: date, tour_report_path: Path, now: datetime) -> di
         if record:
             scan = {key: record.get(key) for key in ("day", "checked_at", "successful_sources", "failed_sources")}
             scan["sources"] = [
-                {key: row.get(key) for key in ("name", "listings", "error")}
+                {key: row.get(key) for key in ("key", "name", "listings", "error")}
                 for row in record.get("sources", [])
             ]
-    return {"today": today.isoformat(), "concerts": concerts, "scan": scan,
+    status = []
+    if source_settings is not None:
+        status = _source_status(db, today, source_settings, scan["sources"] if scan else [])
+    return {"today": today.isoformat(), "concerts": concerts, "scan": scan, "sources": status,
             "tours": _read_tours(tour_report_path, today, now)}
 
 
-def read_dashboard(state_path: Path, tour_report_path: Path) -> dict:
+def read_dashboard(state_path: Path, tour_report_path: Path, source_settings: dict | None = None) -> dict:
     now = datetime.now(ZoneInfo("Europe/Madrid"))
     if not state_path.exists():
-        return dashboard_data(None, now.date(), tour_report_path, now)
+        return dashboard_data(None, now.date(), tour_report_path, now, source_settings)
     with closing(sqlite3.connect(state_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
         db.row_factory = sqlite3.Row
         # An interrupted first scan may leave a database without the app schema.
         schema = db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='concerts'").fetchone()
-        return dashboard_data(db if schema else None, now.date(), tour_report_path, now)
+        return dashboard_data(db if schema else None, now.date(), tour_report_path, now, source_settings)
 
 
 class RefreshJobs:
@@ -209,7 +236,9 @@ class RefreshJobs:
                 self._statuses[kind] = status
 
 
-def make_handler(state_path: Path, tour_report_path: Path, jobs: RefreshJobs | None = None):
+def make_handler(
+    state_path: Path, tour_report_path: Path, jobs: RefreshJobs | None = None, config_path: Path | None = None,
+):
     class DashboardHandler(BaseHTTPRequestHandler):
         server_version = "Apollo"
         sys_version = ""
@@ -248,7 +277,8 @@ def make_handler(state_path: Path, tour_report_path: Path, jobs: RefreshJobs | N
                 return
             if route == "/api/dashboard":
                 try:
-                    payload = read_dashboard(state_path, tour_report_path)
+                    settings = load_config(config_path)["sources"] if config_path is not None else None
+                    payload = read_dashboard(state_path, tour_report_path, settings)
                 except (OSError, sqlite3.Error, ValueError):
                     _LOG.exception("Could not read dashboard data.")
                     self._respond(503, "application/json", b'{"error":"Dashboard data is temporarily unavailable."}')
@@ -268,8 +298,32 @@ def make_handler(state_path: Path, tour_report_path: Path, jobs: RefreshJobs | N
 
         do_HEAD = do_GET
 
+        def _update_source(self):
+            enabled = self.headers.get("X-Apollo-Source-Enabled")
+            if (enabled not in {"true", "false"}
+                    or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+                self._json(403, {"error": "Source updates require a same-origin request."})
+                return
+            key = self.path.removeprefix(_SOURCE_ROUTE)
+            today = datetime.now(ZoneInfo("Europe/Madrid")).date()
+            try:
+                settings = load_config(config_path)["sources"]
+                if not any(job.key == key for job in source_jobs(settings, today, today)):
+                    self._json(404, {"error": "Unknown source."})
+                    return
+                with open_state(state_path) as db:
+                    set_source_enabled(db, key, enabled == "true")
+            except (OSError, sqlite3.Error, ValueError):
+                _LOG.exception("Could not save the dashboard source setting.")
+                self._json(503, {"error": "Could not save the source setting."})
+                return
+            self._json(200, {"key": key, "enabled": enabled == "true"})
+
         def do_POST(self):
             if not self._check_host():
+                return
+            if config_path is not None and self.path.startswith(_SOURCE_ROUTE):
+                self._update_source()
                 return
             if jobs is None or self.path not in _REFRESH_ROUTES:
                 self._json(404, {"error": "Not found."})
@@ -286,7 +340,7 @@ def make_handler(state_path: Path, tour_report_path: Path, jobs: RefreshJobs | N
 
 def serve(state_path: Path, tour_report_path: Path, port: int, config_path: Path) -> None:
     jobs = RefreshJobs(config_path, state_path, tour_report_path)
-    handler = make_handler(state_path, tour_report_path, jobs)
+    handler = make_handler(state_path, tour_report_path, jobs, config_path.resolve())
     with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         _LOG.info("Apollo dashboard listening on http://127.0.0.1:%d", server.server_port)
         try:

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from html import unescape
 from html.parser import HTMLParser
+import hashlib
 import json
 import os
 import re
@@ -67,6 +68,18 @@ class SourceResult:
     name: str
     events: list[Event]
     error: str | None = None
+    key: str = ""
+
+
+@dataclass(frozen=True)
+class SourceJob:
+    key: str
+    name: str
+    default_enabled: bool
+    events: Callable[[], Iterator[Event]]
+
+    def enabled(self, overrides: dict[str, bool]) -> bool:
+        return overrides.get(self.key, self.default_enabled)
 
 
 class SourceError(Exception):
@@ -88,7 +101,11 @@ def _read(url: str) -> str:
                 time.sleep(1)
                 continue
             raise SourceError(f"HTTP {exc.code}") from None
-        except (URLError, OSError, ValueError):
+        except (URLError, OSError, ValueError) as exc:
+            cause = exc.reason if isinstance(exc, URLError) else exc
+            if attempt == 0 and isinstance(cause, TimeoutError):
+                time.sleep(1)
+                continue
             raise SourceError("Could not connect to the source") from None
 
     if len(body) > MAX_RESPONSE:
@@ -675,41 +692,66 @@ def _collect(
     return result
 
 
-def collect_sources(
-    settings: dict, artists: list[SourceArtist], today: date, until: date,
-) -> list[SourceResult]:
-    """Collect independent provider results, preserving any events returned before a failure."""
-    jobs: list[tuple[str, Callable[[], Iterator[Event]]]] = []
-    if settings.get("national_agendas"):
-        jobs.append(("Last Tour", _last_tour))
-    if settings.get("kulturklik"):
-        jobs.append(("Kulturklik", _kulturklik))
-    if settings.get("local_agendas"):
-        mytho = {
-            "name": "Futura Tickets / Sala Mytho", "url": MYTHO, "listing": True,
-            "venue": "Sala Mytho", "city": "Bilbao", "country": "ES", "province": "Bizkaia",
-        }
-        jobs.extend([
-            ("Kultura Live / Fever", _fever),
-            ("Euskal Herriko Teknoa / Sala Sonora", _sonora),
-            (mytho["name"], lambda: _jsonld(mytho)),
-            ("Crystal Bilbao", lambda: _crystal(today)),
-            ("Bilbao BBK Live", _bbk),
-        ])
+def source_jobs(
+    settings: dict, today: date, until: date, artists: Iterable[SourceArtist] = (),
+) -> list[SourceJob]:
+    """List the available scan connectors, including ones excluded by default."""
+    local = bool(settings.get("local_agendas"))
+    mytho = {
+        "name": "Futura Tickets / Sala Mytho", "url": MYTHO, "listing": True,
+        "venue": "Sala Mytho", "city": "Bilbao", "country": "ES", "province": "Bizkaia",
+    }
+    jobs = [
+        SourceJob("last_tour", "Last Tour", bool(settings.get("national_agendas")), _last_tour),
+        SourceJob("kulturklik", "Kulturklik", bool(settings.get("kulturklik")), _kulturklik),
+        SourceJob("kultura_live", "Kultura Live / Fever", local, _fever),
+        SourceJob("eh_teknoa_sonora", "Euskal Herriko Teknoa / Sala Sonora", local, _sonora),
+        SourceJob("futura_mytho", mytho["name"], local, lambda: _jsonld(mytho)),
+        SourceJob("crystal_bilbao", "Crystal Bilbao", local, lambda: _crystal(today)),
+        SourceJob("bilbao_bbk_live", "Bilbao BBK Live", local, _bbk),
+    ]
     if settings.get("ticketmaster_api_key_env"):
-        jobs.append((
-            "Ticketmaster",
+        jobs.append(SourceJob(
+            "ticketmaster", "Ticketmaster", True,
             lambda: _ticketmaster(_secret(settings["ticketmaster_api_key_env"]), today, until),
         ))
     ids = {artist.id for artist in artists}
+    occurrences: dict[str, int] = {}
+
+    def configured_key(provider: str, entry: dict) -> str:
+        # Keep overrides attached to the connector when configuration entries are reordered.
+        fingerprint = hashlib.sha256(json.dumps(entry, sort_keys=True, default=str).encode()).hexdigest()[:24]
+        base = f"{provider}-{fingerprint}"
+        occurrences[base] = occurrences.get(base, 0) + 1
+        return f"{base}-{occurrences[base]}"
+
     for mapping in settings.get("bandsintown", []):
-        jobs.append((
-            f"Bandsintown ({_text(mapping.get('artist_id'))})",
+        jobs.append(SourceJob(
+            configured_key("bandsintown", mapping), f"Bandsintown ({_text(mapping.get('artist_id'))})", True,
             lambda mapping=mapping: _bandsintown(mapping, ids),
         ))
     for config in settings.get("jsonld", []):
-        jobs.append((_text(config.get("name")) or "JSON-LD", lambda config=config: _jsonld(config)))
+        jobs.append(SourceJob(
+            configured_key("jsonld", config), _text(config.get("name")) or "JSON-LD", True,
+            lambda config=config: _jsonld(config),
+        ))
     from .web_sources import agenda_jobs
     jobs.extend(agenda_jobs(settings, today, until))
+    return jobs
+
+
+def collect_sources(
+    settings: dict, artists: list[SourceArtist], today: date, until: date, *,
+    overrides: dict[str, bool] | None = None,
+) -> list[SourceResult]:
+    """Collect enabled providers and keep any events returned before an upstream failure."""
+    overrides = overrides or {}
+    jobs = [job for job in source_jobs(settings, today, until, artists) if job.enabled(overrides)]
+
+    def collect(job: SourceJob) -> SourceResult:
+        result = _collect(job.name, job.events, today, until)
+        result.key = job.key
+        return result
+
     with ThreadPoolExecutor(max_workers=4) as executor:
-        return list(executor.map(lambda job: _collect(job[0], job[1], today, until), jobs))
+        return list(executor.map(collect, jobs))

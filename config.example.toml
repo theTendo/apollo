@@ -29,11 +29,11 @@ national_agendas = true
 bizkaianow = true
 jacksonlive = true
 wegow = true
-bandsintown_bilbao = true
+bandsintown_bilbao = false
 fanmusicfest = true
 fever_official = true
-resident_advisor = true
-fourvenues_sonora = true
+resident_advisor = false
+fourvenues_sonora = false
 # ticketmaster_api_key_env = "TICKETMASTER_API_KEY"
 
 # [[sources.bandsintown]]

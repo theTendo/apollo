@@ -49,6 +49,8 @@ Run `apollo web` and open [the dashboard](http://127.0.0.1:8787) in a browser on
 
 Click the refresh button on **Upcoming** to scan concert sources and queue any new matches for the scheduled email. On **Worldwide tours**, the same button checks artist calendars around the world. The dashboard shows progress and loads the results when the lookup finishes. A tour refresh can take several minutes.
 
+Open **Source health → Manage sources** to enable or disable individual calendar connectors. Choices are saved in the local database and take priority over the corresponding defaults in `[sources]`. They apply to the next scheduled, command-line, or web scan. Turning off a source keeps concerts already found through it.
+
 On the server, install the bundled user unit with `install -m 644 deploy/systemd/apollo-web.service ~/.config/systemd/user/`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now apollo-web.service`. The dashboard listens on loopback. From another device, open a tunnel using the same SSH destination you use to administer the server:
 
 ```sh
@@ -127,9 +129,9 @@ The example configuration enables these public listings. Coverage combines local
 | [Resident Advisor Bilbao](https://ra.co/events/es/bilbao) | City-page schema.org adapter; currently returns HTTP 403 from this server |
 | [Fourvenues / Sala Sonora](https://site.fourvenues.com/es/sala-sonora) | Venue-page schema.org adapter; currently returns HTTP 403 from this server |
 
-Each added source has its own boolean flag in `[sources]`: `bizkaianow`, `jacksonlive`, `wegow`, `bandsintown_bilbao`, `fanmusicfest`, `fever_official`, `resident_advisor`, and `fourvenues_sonora`. They are enabled in the example and the server configuration. Bizkaia Now now redirects to Euskadi Now; its adapter makes one bounded weekend music query and retains links to the publisher. It does not fetch a year-long copy of that database.
+The `[sources]` flags set the initial choices for the dashboard, including the `national_agendas` and `local_agendas` groups. The dashboard can override each connector individually. Credentialed providers and custom JSON-LD calendars appear after they have been configured. Bizkaia Now redirects to Euskadi Now. Its adapter makes one bounded weekend music query and retains links to the publisher.
 
-The city and venue schema.org adapters are prepared for public event metadata, but their live contents could not be validated while those sites refuse server access. HTTP errors and missing metadata are reported as source failures. They do not stop other agendas, discard valid events from other sources, or count as successful empty calendars. `apollo` shows unavailable sources after the last scan summary; the scan log contains the same errors. A scan exits with status 1 if any enabled source fails. Disable an individual flag if you prefer to stop attempting that source.
+The example starts with Bandsintown Bilbao, Resident Advisor Bilbao and Fourvenues / Sala Sonora disabled because their calendars return HTTP 403 from this server. The dashboard can enable each of them again. HTTP errors and missing metadata are reported as source failures while the other agendas continue. `apollo` and the scan log show unavailable sources. A scan exits with status 1 if an enabled source fails.
 
 FanMusicFest follows same-host next-page links and reads up to 50 festival detail pages in a scan. Announced festivals without a published performer list are counted in the source results but cannot produce an artist match. The festival's published date range is retained rather than guessing an individual artist's performance day. Fever's text agenda sometimes omits the year: a dated ticket link or an unambiguous weekday/date within 180 days is required. Lineups that exist only inside poster images are not guessed. Each provider's explicit location takes priority over venue defaults, which protects the Spanish-artist Bizkaia filter on calendars containing nearby cities. Common JacksOnLive venue spellings for Bilbao Arena and Santana 27 are normalized so another source link does not create a duplicate alert.
 

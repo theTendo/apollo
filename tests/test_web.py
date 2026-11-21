@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from apollo.matching import TrackedArtist
 from apollo.sources import Event, SourceArtist
-from apollo.state import mark_delivered, open_state, pending_concerts, save_scan, set_setting, upcoming_concerts
+from apollo.state import mark_delivered, open_state, pending_concerts, save_scan, set_setting, source_overrides, upcoming_concerts
 from apollo.web import RefreshJobs, dashboard_data, make_handler, read_dashboard, write_tour_snapshot
 
 
@@ -132,9 +132,9 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(tours["artists"], [{"artist": "Example Artist", "profile_url": "https://example.org/artist",
                                             "dates": [event]}])
 
-    def request(self, path, host="localhost:8765", method="GET", *, jobs=None, headers=""):
+    def request(self, path, host="localhost:8765", method="GET", *, jobs=None, headers="", config=None):
         socket = MemorySocket(f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n")
-        handler = make_handler(self.state, self.tour_report, jobs)
+        handler = make_handler(self.state, self.tour_report, jobs, config)
         server = SimpleNamespace(server_address=("127.0.0.1", 8765), server_port=8765)
         handler(socket, ("127.0.0.1", 58000), server)
         headers, _, body = bytes(socket.response).partition(b"\r\n\r\n")
@@ -152,6 +152,39 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(self.request("/state/apollo.sqlite3")[0], 404)
         self.assertGreaterEqual(self.request("/api/dashboard", host="example.org:8765")[0], 400)
         self.assertGreaterEqual(self.request("/api/dashboard", method="POST")[0], 400)
+
+    def test_sources_can_be_managed_individually_independent_of_last_scan(self):
+        config = self.root / "config.toml"
+        config.write_text("[sources]\nlocal_agendas = true\n")
+        with open_state(self.state) as db, db:
+            set_setting(db, "latest_scan", {
+                "day": self.today.isoformat(),
+                "sources": [{"name": "Kultura Live / Fever", "listings": 13, "error": None}],
+            })
+        route = "/api/sources/kultura_live"
+        toggled_off = "X-Apollo-Source-Enabled: false\r\n"
+        self.assertEqual(self.request(route, method="POST", config=config)[0], 403)
+        self.assertEqual(self.request(route, method="POST", config=config,
+                                      headers=toggled_off + "Sec-Fetch-Site: cross-site\r\n")[0], 403)
+        self.assertEqual(self.request("/api/sources/missing", method="POST", config=config, headers=toggled_off)[0], 404)
+        self.assertEqual(self.request(route, config=config)[0], 404)
+        with open_state(self.state) as db:
+            self.assertEqual(source_overrides(db), {})
+
+        self.assertEqual(self.request(route, method="POST", config=config, headers=toggled_off)[0], 200)
+        enabled = "X-Apollo-Source-Enabled: true\r\n"
+        self.assertEqual(self.request("/api/sources/resident_advisor", method="POST", config=config, headers=enabled)[0], 200)
+        payload = json.loads(self.request("/api/dashboard", config=config)[2])
+        choices = {source["key"]: source for source in payload["sources"]}
+        self.assertEqual(len(choices), 15)
+        self.assertFalse(choices["kultura_live"]["enabled"])
+        self.assertEqual(choices["kultura_live"]["listings"], 13)
+        self.assertTrue(choices["eh_teknoa_sonora"]["enabled"])
+        self.assertTrue(choices["resident_advisor"]["enabled"])
+        self.assertIsNone(choices["resident_advisor"]["listings"])
+        self.assertEqual(self.request(route, method="POST", config=config, headers=enabled)[0], 200)
+        with open_state(self.state) as db:
+            self.assertEqual(source_overrides(db), {"kultura_live": True, "resident_advisor": True})
 
     def test_refresh_requires_a_same_origin_post_and_coalesces_running_jobs(self):
         jobs = RefreshJobs(self.root / "config.toml", self.state, self.tour_report)

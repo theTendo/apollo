@@ -17,11 +17,11 @@ from .config import ConfigError, environment, load_config, setting_int, setting_
 from .mail import prepare_notification, send_notification
 from .matching import TrackedArtist, match_events
 from .origin import Origin, OriginError, OriginResolver
-from .sources import SourceArtist, collect_sources
+from .sources import SourceArtist, collect_sources, source_jobs
 from .tours import collect_tours, print_tours
 from .state import (
     StateBusy, get_origin, get_setting, mark_delivered, open_state, put_origin,
-    run_lock, save_scan, upcoming_concerts
+    run_lock, save_scan, source_overrides, upcoming_concerts
 )
 from .web import serve, write_tour_snapshot
 
@@ -122,15 +122,21 @@ def refresh_artists(config: dict, db, today: date, *, inventory: bool = False):
 
 
 def scan(config: dict, db, today: date) -> int:
+    horizon = setting_int(config["apollo"], "lookahead_days", 365, 1, 730)
+    until = today + timedelta(days=horizon)
+    settings = config["sources"]
+    overrides = source_overrides(db)
+    if not any(job.enabled(overrides) for job in source_jobs(settings, today, until)):
+        if overrides:
+            _LOG.info("All concert sources are disabled.")
+            return 0
+        _LOG.error("Enable at least one concert source in [sources] or the dashboard.")
+        return 1
     rows, artists, origin_errors = refresh_artists(config, db, today)
     _LOG.info("Ampache returned %d artist pages. Verified performers with known origin: %d.",
               len(rows), len(artists))
-    horizon = setting_int(config["apollo"], "lookahead_days", 365, 1, 730)
-    until = today + timedelta(days=horizon)
-    sources = collect_sources(config["sources"], [artist.source_artist for artist in artists], today, until)
-    if not sources:
-        _LOG.error("Enable at least one concert source in [sources].")
-        return 1
+    sources = collect_sources(settings, [artist.source_artist for artist in artists], today, until,
+                              overrides=overrides)
     failed = 0
     events = []
     for source in sources:
@@ -147,7 +153,7 @@ def scan(config: dict, db, today: date) -> int:
         "failed_sources": failed,
         "tracked_artists": len(artists),
         "origin_errors": origin_errors,
-        "sources": [{"name": source.name, "listings": len(source.events), "error": source.error}
+        "sources": [{"key": source.key, "name": source.name, "listings": len(source.events), "error": source.error}
                     for source in sources],
     }
     added = save_scan(db, today, matches, stats)
