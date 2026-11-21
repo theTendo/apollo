@@ -32,6 +32,7 @@ _STATIC_ROUTES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/hero.webp": ("hero.webp", "image/webp"),
+    "/hero-tours.webp": ("hero-tours.webp", "image/webp"),
     "/cormorant-garamond.woff2": ("cormorant-garamond.woff2", "font/woff2"),
     "/tour-map.js": ("tour-map.js", "text/javascript; charset=utf-8"),
     "/map/leaflet.js": ("map/leaflet.js", "text/javascript; charset=utf-8"),

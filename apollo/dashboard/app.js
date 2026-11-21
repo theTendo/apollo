@@ -8,11 +8,19 @@ const views = {
     icon: 'calendar', label: 'Concert calendar', title: 'On the calendar',
     description: 'Upcoming shows in Spain from the artists you follow on Ampache.',
     heading: 'Upcoming concerts', search: 'Find artist, venue or city',
+    artwork: {
+      src: './hero.webp', height: 1083,
+      alt: 'A woman listening to songbirds as her hair and dress curve through an ornate frame.',
+    },
   },
   tours: {
     icon: 'world', label: 'Worldwide tours', title: 'World tour dates',
     description: 'See where your artists are playing next, wherever the tour takes them.',
     heading: 'Artists with live dates', search: 'Find an artist',
+    artwork: {
+      src: './hero-tours.webp', height: 1050,
+      alt: 'A dancer in a flowing pink dress with auburn hair and scattered leaves, framed by a blue and gold circle.',
+    },
   },
 };
 const refreshViews = {
@@ -408,6 +416,12 @@ function render() {
   byId('hero-icon').setAttribute('href', `#icon-${view.icon}`);
   byId('page-title').textContent = view.title;
   byId('hero-description').textContent = view.description;
+  const artwork = byId('hero-artwork');
+  if (artwork.getAttribute('src') !== view.artwork.src) {
+    artwork.alt = view.artwork.alt;
+    artwork.height = view.artwork.height;
+    artwork.src = view.artwork.src;
+  }
   byId('listing-title').textContent = view.heading;
   byId('search-label').textContent = view.search;
   byId('query').placeholder = view.search;
