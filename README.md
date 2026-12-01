@@ -6,23 +6,17 @@ Alerts cover gigs in Bizkaia for artists from Spain and gigs anywhere in Spain f
 
 ![The Upcoming dashboard showing concert dates, venues, and source links](docs/screenshots/upcoming.png)
 
-<details>
-<summary>Worldwide tours</summary>
+## Worldwide tours
 
 See where your artists are playing next. Browse announced dates on the map or filter by artist and country.
 
-![Worldwide tours with a map of upcoming shows and a list of dates by artist](docs/screenshots/worldwide-tours.png)
+[![Worldwide tours with the map, filters, and an artist's next date](docs/screenshots/worldwide-tours-preview.png)](docs/screenshots/worldwide-tours.png)
 
-</details>
-
-<details>
-<summary>Artists</summary>
+## Artists
 
 Search your Ampache library, see who has upcoming dates, and correct an artist's country if needed.
 
-![The Artists tab showing country flags and upcoming tour status](docs/screenshots/artists.png)
-
-</details>
+[![The Artists tab showing country flags and upcoming tour status](docs/screenshots/artists-preview.png)](docs/screenshots/artists.png)
 
 ## Try it locally
 
